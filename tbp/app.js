@@ -277,8 +277,16 @@ function catalogItems() {
       return true;
     });
 }
+function catalogRelease(e) {
+  return isRelease(e) && focusIndex.familyOf(e.id) === e.id
+    ? focusIndex.albumCard(e.id) : e;
+}
 function catalogDate(e) {
-  return e.type === "recording" ? focusIndex.track(e.id)?.date : e.date;
+  return e.type === "recording" ? focusIndex.track(e.id)?.date : catalogRelease(e).date;
+}
+function catalogDateLabel(e) {
+  const item = catalogRelease(e);
+  return item.dateBasis === "session" ? `Recorded ${item.date}` : catalogDate(e);
 }
 function catalogContext(e) {
   if (e.type === "recording") {
@@ -287,16 +295,17 @@ function catalogContext(e) {
     const artists = direct.length ? direct : track.releaseArtists || [];
     return [artists.map(artist => artist.name).join(" & ") + (!direct.length && artists.length ? " (release artist)" : ""),
       (track.albums || []).map(album => album.name).join(" / "),
+      track.editionHint,
       track.date ? `${track.dateBasis === "session" ? "Session" : "Release"} ${track.date}${track.dateBasis === "release" ? "; session date unknown" : ""}` : "Date not documented"].filter(Boolean).join(" · ");
   }
   if (e.type === "composition") {
     const song = focusIndex.song(e.id), count = song.totalVersionCount;
     const ids = song.works.length;
     const probable = song.identityLinks.some(link => ["inferred", "probable"].includes(link.detail?.identity_status || link.detail?.match_status));
-    return [song.writers.map(writer => writer.name).join(" & "), `${count} linked recording${count === 1 ? "" : "s"}`,
+    return [song.writers.map(writer => writer.name).join(" & "), song.includesEditionListings ? `${count} listings across editions` : `${count} linked recording${count === 1 ? "" : "s"}`,
       ids > 1 ? `${ids} separate source identities${probable ? "; probable composition identity" : ""}` : ""].filter(Boolean).join(" · ");
   }
-  if (isRelease(e)) return [focusIndex.billing(e.id), e.date].filter(Boolean).join(" · ");
+  if (isRelease(e)) return [focusIndex.billing(e.id), catalogDateLabel(e)].filter(Boolean).join(" · ");
   return e.date || "";
 }
 function catalogVersions(e) {
@@ -304,7 +313,7 @@ function catalogVersions(e) {
   const song = focusIndex.song(e.id);
   const target = e.type === "composition" ? e.id : focusIndex.track(e.id)?.works?.[0]?.id || song.possibleCompositionId;
   if (!target || !song.totalVersionCount) return "";
-  return `<a class="mf-link" href="${esc(focusLink(target, { scope: "all" }))}">${song.possibleCompositionId ? "Possible versions" : "All versions"} · ${song.totalVersionCount} ↗</a>`;
+  return `<a class="mf-link" href="${esc(focusLink(target, { scope: "all" }))}">${song.includesEditionListings ? "All listings" : song.possibleCompositionId ? "Possible versions" : "All versions"} · ${song.totalVersionCount} ↗</a>`;
 }
 function catalog() {
   const c = state.catalog,
@@ -336,7 +345,7 @@ function catalogResults(items) {
       "Try another title, remove a filter or switch to the whole archive.",
     );
   if (state.catalog.mode === "table")
-    return `<div class="table-wrap"><table><thead><tr><th scope="col">TITLE / CONTEXT</th><th scope="col">TYPE</th><th scope="col">DATE</th><th scope="col">EVIDENCE</th></tr></thead><tbody>${items.map((e) => `<tr><td>${button(e.id, esc(e.name), "table-title")}<div class="fine">${esc(catalogContext(e))}</div>${catalogVersions(e)}</td><td>${esc(catalogLabel(e, state.catalog.type === "edition"))}</td><td>${esc(catalogDate(e) || "Undated")}</td><td>${evText(e)}</td></tr>`).join("")}</tbody></table></div>${more}`;
+    return `<div class="table-wrap"><table><thead><tr><th scope="col">TITLE / CONTEXT</th><th scope="col">TYPE</th><th scope="col">DATE</th><th scope="col">EVIDENCE</th></tr></thead><tbody>${items.map((e) => `<tr><td>${button(e.id, esc(e.name), "table-title")}<div class="fine">${esc(catalogContext(e))}</div>${catalogVersions(e)}</td><td>${esc(catalogLabel(e, state.catalog.type === "edition"))}</td><td>${esc(catalogDateLabel(e) || "Undated")}</td><td>${evText(e)}</td></tr>`).join("")}</tbody></table></div>${more}`;
   return `<div class="catalog-grid">${items
     .map((e, i) => {
       let jacket = null;
@@ -1004,12 +1013,12 @@ async function init() {
     window.loadCatalogArtwork?.(data);
     focusIndex = window.createFocusIndex(data);
     // Catalog scope and the explorer must follow the same reviewed credits.
-    state.data = { ...data, relations: focusIndex.relations };
+    state.data = { ...data, entities: [...focusIndex.entities.values()], relations: focusIndex.relations };
     window.MusicPlayback.init(focusIndex);
     window.AtlasAnalytics?.init();
     window.AtlasListening.init(focusIndex);
     $("#open-search").disabled = false;
-    entities = new Map(data.entities.map((e) => [e.id, e]));
+    entities = focusIndex.entities;
     evidence = new Map(data.evidence.map((e) => [e.id, e]));
     state.subject =
       data.subjects.find((id) => entities.has(id)) ||

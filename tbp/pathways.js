@@ -165,7 +165,7 @@ function albumShelf(subject) {
   return `<div class="album-shelf">${choices
     .map(
       (a) => `<a href="${esc(focusLink(a.id))}">
-    ${coverTile(a.id)}<strong>${esc(a.name)}</strong><small>${esc([focusIndex.billing(a.id), year(a.date)].filter(Boolean).join(" · "))}</small></a>`,
+    ${coverTile(a.id)}<strong>${esc(a.name)}</strong><small>${esc([focusIndex.billing(a.id), a.dateBasis === "session" ? `Recorded ${year(a.date)}` : year(a.date)].filter(Boolean).join(" · "))}</small></a>`,
     )
     .join(
       "",
@@ -180,12 +180,14 @@ function showSearchResults() {
     ? focusIndex.search(query)
     : [...new Set([window.ListeningAtlas.band, ...window.ListeningAtlas.members.map(m => m.id),
         ...state.data.subjects])].map(entity).filter(Boolean);
-  const hits = results.slice(0, finderLimit);
+  const listings = focusIndex.groupListings(results);
+  const hits = listings.slice(0, finderLimit);
   $("#finder-results").innerHTML = hits.length
     ? hits
-        .map((e) => {
-          let hint = [catalogLabel(e), focusIndex.billing(e.id), year(e.date)].filter(Boolean);
+        .map(([e, ...editions]) => {
           let art = ["release", "release_group"].includes(e.type) ? e.id : "";
+          const dated = art ? focusIndex.albumCard(e.id) : e;
+          let hint = [catalogLabel(e), focusIndex.billing(e.id), dated.dateBasis === "session" ? `Recorded ${year(dated.date)}` : year(dated.date)].filter(Boolean);
           if (e.type === "recording") {
             const rec = focusIndex.track(e.id);
             const release =
@@ -198,32 +200,40 @@ function showSearchResults() {
                 release?.name === e.name
                   ? focusIndex.releaseLabel(release)
                   : release?.name,
-                year(release?.date || rec?.releaseDate),
+                rec?.dateBasis === "session" ? `Recorded ${year(rec.date)}` : year(rec?.date),
+                rec?.editionHint,
               ].filter(Boolean);
           } else if (e.type === "composition") {
             const song = focusIndex.song(e.id);
             const count = song.totalVersionCount ?? song.interpretations.length;
-            hint = ["All linked versions", `${count} recording${count === 1 ? "" : "s"}`,
+            hint = song.includesEditionListings ? ["Composition", `${count} listings across editions`] : ["All linked versions", `${count} recording${count === 1 ? "" : "s"}`,
               song.identityLinks?.some(link => ["inferred", "probable"].includes(link.detail?.identity_status)) ? "includes probable work identity" : ""].filter(Boolean);
           }
           const text = `${art ? coverTile(art, "la-art") : ""}<span class="la-result-copy">${esc(e.name)}<small>${esc(hint.join(" · "))}</small></span><span aria-hidden="true">→</span>`;
           if (e.type === "recording") {
+            const alternatives = editions.length
+              ? `<details class="finder-editions"><summary>${editions.length === 1 ? "1 other listing" : editions.length + " other listings"} on this album</summary>${editions.map(item => {
+                  const rec = focusIndex.track(item.id);
+                  return `<a href="${esc(focusLink(item.id))}" aria-label="${esc(item.name + " · " + rec.editionHint)}">${esc([rec.editionHint, year(rec.releaseDate)].filter(Boolean).join(" · "))} ↗</a>`;
+                }).join("")}</details>` : "";
+            const recording = `<a class="finder-result" href="${esc(focusLink(e.id))}">${text}</a>`;
             const song = focusIndex.song(e.id);
             const work = focusIndex.track(e.id)?.works?.[0]?.id || song?.possibleCompositionId;
             const versions = song?.totalVersionCount ?? song?.interpretations?.length;
             if (work && versions) {
-              const label = song?.possibleCompositionId ? "Possible versions · " + versions :
+              const label = song.includesEditionListings ? "Compare listings" : song?.possibleCompositionId ? "Possible versions · " + versions :
                 versions > 1 ? "All versions · " + versions : "Composition";
-              return `<div class="finder-result-group"><a class="finder-result" href="${esc(focusLink(e.id))}">${text}</a><a class="mf-link" href="${esc(focusLink(work, { scope: "all" }))}">${label} ↗</a></div>`;
+              return `<div class="finder-result-group">${recording}<a class="mf-link" href="${esc(focusLink(work, { scope: "all" }))}">${label} ↗</a>${alternatives}</div>`;
             }
+            return recording + alternatives;
           }
           return e.type === "playlist"
             ? button(e.id, text, "finder-result")
             : `<a class="finder-result" href="${esc(focusLink(e.id))}">${text}</a>`;
         })
         .join("") +
-      (hits.length < results.length
-        ? `<button class="button finder-more" id="more-search" type="button">More results · ${hits.length} of ${results.length}</button>`
+      (hits.length < listings.length
+        ? `<button class="button finder-more" id="more-search" type="button">More results · ${hits.length} of ${listings.length}</button>`
         : "")
     : `<p class="finder-empty">No matches for “${esc(query)}”.</p>`;
 }

@@ -74,7 +74,7 @@
   margin-inline: auto;
 }
 .at-hero {
-  background: var(--at-black);
+  background: #101414;
   color: var(--at-label);
   padding: 30px max(5vw, (100vw - 1200px) / 2) 36px;
   display: grid;
@@ -115,33 +115,36 @@
   grid-area: 1 / 2 / 4 / 3;
   align-self: center;
   justify-self: center;
-  width: min(100%, 450px);
+  width: min(100%, 480px);
+  position: relative;
   aspect-ratio: 1;
 }
+.at-print img,
 .at-weave {
   display: block;
   width: 100%;
-  overflow: visible;
+  height: 100%;
 }
-.at-weave text {
-  font:
-    700 19px Helvetica,
-    Arial,
-    sans-serif;
-  letter-spacing: -1px;
+.at-print img {
+  transition: opacity 0.15s ease;
 }
-.at-weave a {
+.at-weave {
+  position: absolute;
+  inset: 0;
+}
+.at-weave a[href] {
   cursor: pointer;
 }
-.at-hero[data-cue]:not([data-cue=""]) [data-ring] {
-  opacity: 0.39;
+.at-hero[data-cue]:not([data-cue=""]) .at-print img {
+  opacity: 0.55;
+}
+.at-hit:focus {
+  outline: none; /* Pointer-only proxy. The roster provides keyboard links. */
 }
 .at-band:hover circle,
 .at-band:focus-visible circle {
-  fill: white;
-}
-.at-weave [data-ring] {
-  transition: opacity 0.15s ease;
+  stroke: var(--at-label);
+  stroke-width: 2;
 }
 .at-roster {
   display: grid;
@@ -454,7 +457,7 @@ footer {
     margin-bottom: 10px;
   }
   .at-print {
-    width: min(69vw, 282px);
+    width: min(77vw, 316px);
     margin: 2px auto 11px;
   }
   .at-roster {
@@ -561,7 +564,7 @@ footer {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .at-weave [data-ring] {
+  .at-print img {
     transition: none;
   }
 }

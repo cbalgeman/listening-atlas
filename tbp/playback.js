@@ -738,6 +738,14 @@
       : source.provider === "spotify" ? album ? `Spotify ${source.releaseNoun} player` : "Spotify player"
       : album ? `Listen to ${source.releaseNoun}` : "Listen";
   }
+  function bandcampAccess(source) {
+    // The cross-origin embed cannot tell us whether this browser permits cookies.
+    const url = bandcampProductURL(source.url);
+    const link = url && new URL(url).pathname.startsWith(`/${source.kind}/`)
+      ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">Open ${escape(source.kind)} on Bandcamp ↗</a>`
+      : "";
+    return `<div class="music-bandcamp-access"><span>Private tabs may block cookies this player needs.</span>${link}</div>`;
+  }
   function serviceOptions(id, active, tracksOnly = false) {
     const values = (resolve.choices?.(id) || []).filter(s => !tracksOnly || s.match === "track");
     const services = [...new Map(values.filter((s) => s.streamable !== false).map((s) => [s.provider, values.find((v) => v.provider === s.provider && v.streamable !== false)])).values()];
@@ -938,8 +946,11 @@
     const media = preview
       ? `<audio id="music-player-embed" controls preload="none" aria-label="Apple Music preview of ${escape(source.title)}" src="${escape(source.previewUrl)}"></audio><div class="music-preview-info"><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">Listen on Apple Music ↗</a><button type="button" data-music-listen="${escape(id)}" data-music-source="${escape(source.key)}" data-full-player>Open full player</button><span role="status" data-preview-status></span></div>`
       : `<iframe id="music-player-embed" class="${source.provider}-${source.kind}" title="${escape(provider + " player: " + source.title)}" src="${escape(embedURL(source))}" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" referrerpolicy="strict-origin-when-cross-origin" loading="eager"></iframe>`;
+    const access = source.provider === "bandcamp" ? bandcampAccess(source) : "";
+    const externalLink = source.provider === "bandcamp" ? "" :
+      `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">Open in ${providerName(source)} ↗</a>`;
     releasePreview();
-    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<div class="music-player-bottom"><span>${escape(limits)}</span><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">Open in ${providerName(source)} ↗</a></div></details>`;
+    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${access}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<div class="music-player-bottom"><span>${escape(limits)}</span>${externalLink}</div></details>`;
     host.insertAdjacentHTML?.("afterbegin", '<nav class="music-version-steps" aria-label="Switch recordings" hidden><button type="button" data-version-step="-1" aria-label="Previous recording">← Previous</button><button type="button" data-version-step="1" aria-label="Next recording">Next →</button></nav>');
     host.hidden = false;
     if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId);

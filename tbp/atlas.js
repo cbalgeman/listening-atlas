@@ -148,8 +148,8 @@
     const m = members[i],
       phase = i * 0.82 + f * 0.74;
     return (
-      Array.from({ length: 180 }, (_, j) => {
-        const a = j * 2 * rad;
+      Array.from({ length: 288 }, (_, j) => {
+        const a = j * 1.25 * rad;
         const radius =
           121 +
           34 * Math.cos(a) +
@@ -178,93 +178,47 @@
       }).join("") + "Z"
     );
   }
+  // Cubic centerlines of the six incoming strands in ring coordinates.
+  const strands = [
+    "M-222.95 -153.28C-178.69 -153.28 -86.68 -150.37 -115.1 -109.23",
+    "M-222.95 -127.05C-158.2 -127.05 -57.96 -91.98 -79.83 -38.93",
+    "M-222.95 -100.82C-159.84 -100.82 -104.05 -57.11 -97.13 -5.94",
+    "M-222.95 66.39C-171.31 66.39 -120.97 34.18 -81.41 64.76",
+    "M-222.95 92.62C-177.05 92.62 -144.45 69.56 -114.69 110.76",
+    "M-222.95 118.85C-153.28 118.85 -71.75 153.81 23.13 127.89",
+  ];
   let cachedArt;
   function weave() {
     if (cachedArt) return cachedArt;
-    let defs = "",
-      artwork = "";
-    const holes = members.map(() => "");
-    function cross(over, under, a, b) {
-      const id = "seam-" + over + "-" + under;
-      defs +=
-        '<clipPath id="' +
-        id +
-        '"><path d="M0 0L' +
-        pt(a * rad, 200) +
-        "A200 200 0 " +
-        (b - a > 180 ? 1 : 0) +
-        " 1 " +
-        pt(b * rad, 200) +
-        'Z"/></clipPath>';
-      holes[under] +=
-        '<g clip-path="url(#' +
-        id +
-        ')"><use href="#shape-' +
-        over +
-        '" fill="black" stroke="black" stroke-width="2.5"/></g>';
-    }
-    seams.forEach(([i, j, a, b]) => {
-      cross(i, j, a, b);
-      cross(j, i, b, a + 360);
-    });
-    members.forEach((m, i) => {
-      const lines = Array.from({ length: m.lines + 1 }, (_, j) =>
-        contour(i, j / m.lines),
-      );
-      defs +=
-        '<path id="shape-' +
-        i +
-        '" fill-rule="evenodd" d="' +
-        lines[0] +
-        lines.at(-1) +
-        '"/>' +
-        '<mask id="mask-' +
-        i +
-        '" maskUnits="userSpaceOnUse" x="-180" y="-180" width="360" height="360"><rect x="-180" y="-180" width="360" height="360" fill="white"/>' +
-        holes[i] +
-        "</mask>" +
-        '<g id="ink-' +
-        i +
-        '"><use href="#shape-' +
-        i +
-        '" fill="#101515"/><path d="' +
-        lines.join("") +
-        '" stroke="' +
-        m.color +
-        '" stroke-width=".95" fill="none"/></g>';
-      artwork +=
-        '<g data-ring="' +
-        m.key +
-        '" mask="url(#mask-' +
-        i +
-        ')"><use href="#ink-' +
-        i +
-        '"/></g>';
-    });
-    // SVG masks affect paint, but a masked-out ring still intercepts taps.
-    // Find the visible face at the pointer using the same outlines and seams.
-    const targets =
-      '<a class="at-hit" tabindex="-1" aria-hidden="true"><circle r="165" fill="transparent"/></a>';
-    cachedArt =
-      '<svg class="at-weave" viewBox="-170 -170 340 340" aria-label="The Bad Plus. Choose a ring to explore a musician."><defs>' +
-      defs +
-      "</defs>" +
-      artwork +
-      '<use class="at-highlight" pointer-events="none"/>' +
-      targets +
-      '<a class="at-band" href="#band" aria-label="Explore The Bad Plus"><g stroke="#f6cf7e" stroke-width=".55" fill="none">' +
-      [13, 71, 126]
-        .map(
-          (a) => '<ellipse rx="50" ry="47.5" transform="rotate(' + a + ')"/>',
-        )
-        .join("") +
-      '</g><circle r="45" fill="#f4ead3"/><text text-anchor="middle" fill="#101515" y="-3">the<tspan x="0" y="16">bad plus</tspan></text></a></svg>';
+    // The 540-square front places the drum at (270, 252) at 1.22x.
+    // Keep this viewBox in ring coordinates for both pointer and keyboard cues.
+    const side = 540 / 1.22;
+    const shapes = members.map((m, i) =>
+      `<g id="ink-${i}" data-ring="${m.key}" stroke="${m.color}">
+        <path id="shape-${i}" fill="${m.color}" fill-opacity=".24" fill-rule="evenodd"
+          d="${contour(i, 0)}${contour(i, 1)}"/>
+        <path id="lead-${i}" fill="none" stroke-width="2.5" d="${strands[i]}"/>
+      </g><path id="strand-${i}" stroke-width="16" d="${strands[i]}"/>`,
+    ).join("");
+    cachedArt = `<img src="atlas-cover.webp" width="1080" height="1080" fetchpriority="high"
+        alt="December 28. Six strands interlock around The Bad Plus, Minneapolis, 2000–2026.">
+      <svg class="at-weave" viewBox="${-side / 2} ${-252 / 1.22} ${side} ${side}"
+        aria-label="Choose a ring to explore a musician.">
+        <defs>${shapes}</defs>
+        <use class="at-highlight" pointer-events="none"/>
+        <a class="at-hit" tabindex="-1" aria-hidden="true">
+          <rect x="${-side / 2}" y="-170" width="${side / 2 + 170}" height="340" fill="transparent"/>
+        </a>
+        <a class="at-band" href="#band" aria-label="Explore The Bad Plus">
+          <circle r="54" fill="transparent"/>
+        </a>
+      </svg>`;
     return cachedArt;
   }
   function hero() {
     return `<section class="at-hero" aria-labelledby="atlas-title">
       <div class="at-print">${weave()}</div>
-      <div class="at-title"><p class="at-kicker">Minneapolis &nbsp; / &nbsp; 2000 – 2026</p>
+      <div class="at-title"><p class="at-kicker">Choose a ring or a name</p>
       <h1 id="atlas-title">The Bad <em>Plus</em></h1>
       <p>An independent fan guide to six musicians and their collaborators.</p></div>
       <nav class="at-roster" aria-label="Explore the six musicians">${members.map((m) => `<a href="#${m.key}" data-voice="${m.key}" style="--voice:${m.color}"><i></i><span><strong>${m.name}</strong><small>${m.part}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</nav>
@@ -366,6 +320,8 @@
     const svg = area.querySelector(".at-weave");
     const hit = svg.querySelector(".at-hit");
     const contours = members.map((_, i) => svg.querySelector("#shape-" + i));
+    const leads = members.map((_, i) => svg.querySelector("#lead-" + i));
+    const threads = members.map((_, i) => svg.querySelector("#strand-" + i));
     function selectRing(event) {
       const matrix = svg.getScreenCTM();
       if (!matrix) return;
@@ -374,6 +330,14 @@
       );
       const bearing = (Math.atan2(local.x, -local.y) / rad + 360) % 360;
       const choices = contours.map((path) => path.isPointInFill(local));
+      // Give thin leads a wider target in empty space only. At a crossing
+      // use the printed stroke and the same over/under rule as the rings.
+      const onRing = choices.includes(true);
+      threads.forEach((path, i) => {
+        if (path.isPointInStroke(local) &&
+            (!onRing || leads[i].isPointInStroke(local)))
+          choices[i] = true;
+      });
       const visible = choices.slice();
       for (const [i, j, a, b] of seams) {
         if (choices[i] && choices[j])

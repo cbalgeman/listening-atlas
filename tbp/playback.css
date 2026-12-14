@@ -97,6 +97,29 @@
 #music-player iframe.apple-album {
   height: 450px;
 }
+.music-bandcamp-access {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 6px 0 8px;
+  padding: 4px 10px;
+  background: #3c6c6110;
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.music-bandcamp-access span { flex: 1 1 225px; }
+.music-bandcamp-access a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--teal, #3c6c61);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#music-player[data-minimized="true"] .music-bandcamp-access { display: none; }
 .music-player-bottom {
   display: flex;
   align-items: start;

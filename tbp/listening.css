@@ -85,6 +85,10 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 #finder-input { flex:none }
 #finder-results .finder-result { min-height:48px }
 #finder-results .mf-link { display:inline-block; margin:0 0 0 58px; padding:8px 0; min-height:35px }
+.finder-editions { margin-left:58px; font-size:14px; color:var(--teal) }
+.finder-editions summary { padding:12px 0; min-height:44px; cursor:pointer }
+.finder-editions a { display:block; padding:12px 0 12px 14px; min-height:44px; border-left:1px solid var(--line) }
+.finder-editions a:hover { text-decoration:underline }
 #saved-dialog .icon-button, #close-search { width:42px; height:42px }
 @media (max-width: 900px) {
   .la-grid { gap:12px }

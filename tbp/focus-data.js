@@ -2,9 +2,14 @@
 (function (root) {
   "use strict";
   function createFocusIndex(archive) {
-    const entities = new Map((archive.entities || []).map((e) => [
-      e.id, e.attributes?.display_name_en ? { ...e, name: e.attributes.display_name_en } : e,
-    ]));
+    const entities = new Map((archive.entities || []).map((e) => {
+      // An album's first issue and a particular CD or digital release are
+      // different dates. A reviewed year applies to the family alone.
+      const first = e.type === "release_group" && e.attributes?.original_release_year;
+      const dated = /^\d{4}$/.test(first) && !e.date?.startsWith(first)
+        ? { ...e, date: first } : e;
+      return [e.id, e.attributes?.display_name_en ? { ...dated, name: e.attributes.display_name_en } : dated];
+    }));
     const sourceEvidence = new Map(
       (archive.evidence || []).map((e) => [e.id, e]),
     );
@@ -159,9 +164,18 @@
         )
       );
     }
-    const familyOf = (id) =>
-      out(id, "edition_of").find((r) => get(r.object)?.type === "release_group")
-        ?.object || id;
+    // A family is an explicit, unambiguous release identity. A shared title,
+    // a pending match or two competing assignments cannot join releases.
+    const families = new Map();
+    for (const e of entities.values()) {
+      if (e.type !== "release") continue;
+      const ids = unique(out(e.id, "edition_of")
+        .filter(r => get(r.object)?.type === "release_group" &&
+          !decisions(r).some(value => blockedStatuses.has(value)))
+        .map(r => r.object));
+      if (ids.length === 1) families.set(e.id, ids[0]);
+    }
+    const familyOf = id => families.get(id) || id;
     const familyIds = unique(
       [...entities.values()]
         .filter((e) => ["release", "release_group"].includes(e.type))
@@ -172,6 +186,54 @@
       if (e.type === "release") add(editionIds, familyOf(e.id), e.id);
     const releaseIds = (id) =>
       unique([id, ...(editionIds.get(familyOf(id)) || []), familyOf(id)]);
+    // Disambiguate same-title entries on the same album without declaring
+    // different catalog identifiers to be the same performance.
+    const titleKey = value => String(value || "").normalize("NFKC").toLocaleLowerCase().trim().replace(/\s+/g, " ");
+    const titleSlots = new Map();
+    const slotKey = (family, recording) => JSON.stringify([family, titleKey(get(recording)?.name)]);
+    for (const r of relations) {
+      if (r.predicate === "has_track" && get(r.object)?.type === "recording" && allowed(get(r.subject)))
+        add(titleSlots, slotKey(familyOf(r.subject), r.object), r);
+    }
+    function editionHint(family, id) {
+      if (!family) return "";
+      const slots = titleSlots.get(slotKey(family.id, id)) || [];
+      if (!slots.some(r => r.object !== id)) return "";
+      const slot = slots.find(r => r.object === id);
+      if (!slot) return "";
+      const edition = get(slot.subject);
+      const attrs = edition.attributes || {};
+      const format = (attrs.media_formats || []).join(" / ").replace("Digital Media", "Digital");
+      const {disc, position} = slot.detail || {};
+      const multi = slots.some(r => r.detail?.disc > 1);
+      const medium = format || (edition.date ? edition.date.slice(0, 4) + " edition" : "Album listing");
+      return [medium, multi && disc && "Disc " + disc, position && "Track " + position].filter(Boolean).join(" · ");
+    }
+    // Presentation only. Retain every exact link and never pool credits.
+    // One row per title in the same numbered slot on different issues. Moving a
+    // song to another disc or repeating it in a live set keeps it separate.
+    function groupListings(results) {
+      const rows = new Map();
+      for (const item of results) {
+        let key = item.id;
+        if (item.type === "recording") {
+          const t = track(item.id);
+          const family = t?.representativeAlbum;
+          if (family && t.editionHint) {
+            const slots = titleSlots.get(slotKey(family.id, item.id));
+            const own = slots.filter(r => r.object === item.id);
+            const {disc = 1, position} = own[0]?.detail || {};
+            if (position && own.every(r => (r.detail?.disc || 1) === disc && r.detail?.position === position)) {
+              const peers = slots.filter(r => (r.detail?.disc || 1) === disc && r.detail?.position === position);
+              if (unique(peers.map(r => r.subject)).length === peers.length)
+                key = JSON.stringify([family.id, titleKey(item.name), disc, position]);
+            }
+          }
+        }
+        add(rows, key, item);
+      }
+      return [...rows.values()];
+    }
     const releaseTypes = [
       { value: "album", label: "Albums" },
       { value: "live_album", label: "Live albums" },
@@ -279,16 +341,28 @@
       return albumCard(id)?.primaryArtists || [];
     }
     const billing = id => billedArtists(id).map(a => a.name).join(" & ");
+    function albumChronology(release, members) {
+      const date = release.date || members.filter(e => !e.attributes?.status || e.attributes.status === "Official")
+        .map(e => e.date).filter(Boolean).sort()[0];
+      if (date) return { date, dateBasis: "release" };
+      // Some publisher listings document only the session. Use its year for
+      // browsing, without manufacturing a release date or a track credit.
+      const years = unique(members.map(e => {
+        const raw = e.attributes?.recording_date || e.attributes?.session_date;
+        const span = String(raw || "").split("/");
+        if (span.every(d => /^\d{4}(-\d\d){0,2}$/.test(d) && d.slice(0, 4) === span[0].slice(0, 4)))
+          return span[0].slice(0, 4);
+      }));
+      return years.length === 1 ? { date: years[0], dateBasis: "session" }
+        : { date: null, dateBasis: "unknown" };
+    }
     function albumCard(id) {
       id = familyOf(id);
       if (albumCardCache.has(id)) return albumCardCache.get(id);
       const e = get(id);
       if (!e) return null;
       const all = releaseIds(id);
-      const dates = cards(all)
-        .map((e) => e.date)
-        .filter(Boolean)
-        .sort();
+      const chronology = albumChronology(e, cards(all));
       const artists = cards(
         all.flatMap((rid) =>
           inc(rid)
@@ -305,8 +379,7 @@
       const result = {
         ...e,
         entity: e,
-        date: e.date || dates[0] || null,
-        dateBasis: e.date || dates.length ? "release" : "unknown",
+        ...chronology,
         artists,
         primaryArtists,
         curators,
@@ -467,6 +540,7 @@
         works,
         albums,
         representativeAlbum,
+        editionHint: editionHint(representativeAlbum, id),
         lengthMs,
         representativeAlbumEvidence,
         representativeAlbumBasis: representativeAlbum
@@ -492,7 +566,7 @@
         sessionDates,
         releaseDate: releaseDates[0] || null,
         dateEvidence: sessionDates.length
-          ? evidence(dated)
+          ? unique([...evidence(dated), ...(attrs.session_date || attrs.recording_date ? e.evidence || [] : [])])
           : unique([
               ...(placementDates.length ? [] : e.evidence || []),
               ...releases.flatMap((release) => release.evidence || []),
@@ -573,7 +647,7 @@
             ...selectedEdition,
             entity: selectedEdition,
             familyId: id,
-            dateBasis: selectedEdition.date ? "release" : "unknown",
+            ...albumChronology(selectedEdition, [selectedEdition]),
           }
         : { ...familyCard, familyId: id };
       const editions = cards(editionIds.get(id) || [])
@@ -665,7 +739,6 @@
       !bandId || bandId === "all" || t.bands.some((b) => b.id === bandId);
     const dateOrder = (a, b) =>
       (a.date || "9999").localeCompare(b.date || "9999") || alpha(a, b);
-    const titleKey = value => String(value || "").normalize("NFKC").toLocaleLowerCase().trim().replace(/\s+/g, " ");
     const contextualCache = new Map();
     const titledRecordings = new Map();
     for (const e of entities.values()) if (e.type === "recording") add(titledRecordings, titleKey(e.name), e);
@@ -784,6 +857,7 @@
         works: cards(workIds),
         identityLinks: [...new Set([...group.values()].flatMap(path => path.relations))],
         allInterpretations,
+        includesEditionListings: groupListings(allInterpretations).length < allInterpretations.length,
         totalVersionCount: allInterpretations.length,
         hiddenVersionCount: allInterpretations.length - interpretations.length,
         relatedRecordings,
@@ -818,9 +892,29 @@
           const rows = inc(rid).filter(r => [a, b].includes(r.subject) && musicalCredit(r));
           if (![a, b].every(pid => rows.some(r => r.subject === pid))) return null;
           const release = get(rid);
-          return { ...release, entity: release, dateBasis: release.date ? "release" : "unknown",
+          return { ...release, entity: release, ...albumChronology(release, [release]),
             credits: rows, evidence: evidence(rows), releaseLabel: releaseLabel(release) };
         }).filter(Boolean).sort(dateOrder);
+    }
+    // Group only after intersecting credits and applying filters on exact targets.
+    // An edition's credit or release date must never transfer to its siblings.
+    function groupSharedReleases(targets, keep = () => true) {
+      const groups = new Map();
+      const seen = new Set();
+      // Refilter the precise credit sources even when passed a grouped model.
+      for (const item of targets) for (const target of item.creditTargets || [item]) {
+        if (seen.has(target.id) || !keep(target)) continue;
+        seen.add(target.id);
+        add(groups, familyOf(target.id), target);
+      }
+      return [...groups].map(([id, creditTargets]) => {
+        creditTargets.sort(dateOrder);
+        return {
+          ...albumCard(id), creditTargets,
+          credits: creditTargets.flatMap(target => target.credits),
+          evidence: evidence(creditTargets),
+        };
+      }).sort((a, b) => dateOrder(a.creditTargets[0], b.creditTargets[0]));
     }
     function productionConnections(artistId, options = {}) {
       const result = [];
@@ -874,7 +968,7 @@
       const sharedMemberships = out(a, "member_of").filter((r) =>
         out(b, "member_of").some((s) => s.object === r.object),
       );
-      const sharedReleases = sharedReleaseCredits(a, b, options);
+      const sharedReleases = groupSharedReleases(sharedReleaseCredits(a, b, options));
       const productionCredits = [...productionConnections(a, options).filter(r => r.artist.id === b),
         ...productionConnections(b, options).filter(r => r.artist.id === a)];
       return {
@@ -1115,7 +1209,7 @@
           .flatMap(r => inc(r.object).filter(musicalCredit).map(r => r.subject))))
           .filter(p => p.id !== id && p.type === "person");
         for (const peer of releasePeers) {
-          const sharedReleases = sharedReleaseCredits(id, peer.id, options);
+          const sharedReleases = groupSharedReleases(sharedReleaseCredits(id, peer.id, options));
           if (!sharedReleases.length) continue;
           const row = collaborators.find(c => c.id === peer.id);
           if (row) row.sharedReleases = sharedReleases;
@@ -1201,7 +1295,9 @@
         for (const r of inc(e.id, "has_track")) names.add(get(r.subject)?.name);
       }
       const documented = e.type === "recording" && out(e.id,"performance_of").some(r => relationMatchStatus(r) === "documented");
-      const fields = { title, aliases, documented, text: fold([title, ...aliases, e.description, e.date, ...names].join(" ")) };
+      const date = release && e.id === familyOf(e.id) ? albumCard(e.id)?.date :
+        e.type === "recording" ? track(e.id)?.date : e.date;
+      const fields = { title, aliases, documented, text: fold([title, ...aliases, e.description, date, ...names].join(" ")) };
       lookup.set(e.id, fields);
       return fields;
     }
@@ -1255,10 +1351,13 @@
       },
       focus,
       album,
+      albumCard,
       track,
       song,
       compositionIds: id => [...compositionGroup([id]).keys()].sort(),
       pair,
+      groupSharedReleases,
+      groupListings,
       familyOf,
       albumPersonnel,
       billing,

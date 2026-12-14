@@ -1463,11 +1463,15 @@
 .mf-pair-event small {
   display: block;
   margin-top: 4px;
-  color: #7e8d70;
-  font-size: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
+.mf-pair-roles > span { display: block; }
+.mf-pair-roles b { font-weight: 600; }
+.mf-pair-event details > summary { cursor: pointer; padding: 6px 0; }
 .mf-pair-event .mf-link {
-  font-size: 9px !important;
+  font-size: 12px !important;
 }
 .mf-project-grid {
   display: grid;
