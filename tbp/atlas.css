@@ -1,0 +1,716 @@
+/* The sleeve's six inks against black vinyl and warm stock. */
+:root {
+  --at-black: #101515;
+  --at-label: #f4ead3;
+  --paper: #f7f4ea;
+  --line: #d9d6c9;
+  --teal: #12675e;
+}
+.masthead {
+  background: var(--at-black);
+  color: var(--at-label);
+  border-color: #333936;
+  height: 68px;
+  padding-inline: max(5vw, (100vw - 1200px) / 2);
+  gap: clamp(16px, 3vw, 48px);
+}
+.masthead .wordmark {
+  font:
+    700 26px/1 "Helvetica Neue",
+    Helvetica,
+    Arial,
+    sans-serif;
+  letter-spacing: -1.6px;
+  margin-right: auto;
+  white-space: nowrap;
+}
+.at-nav {
+  display: flex;
+  gap: clamp(20px, 3vw, 36px);
+}
+.at-nav a {
+  display: grid;
+  min-height: 44px;
+  align-content: center;
+  font-weight: 550;
+  border-bottom: 1px solid transparent;
+  color: #d8d7ca;
+}
+.at-nav a.active,
+.at-nav a:hover {
+  border-color: var(--at-label);
+  color: #fff;
+}
+.masthead .search-trigger {
+  color: var(--at-label);
+  border-color: #606862;
+  padding: 7px 18px;
+  min-height: 40px;
+}
+.masthead .search-trigger:hover {
+  border-color: var(--at-label);
+}
+.at-home .workspace {
+  display: block;
+  max-width: none;
+}
+.at-home main {
+  padding: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+}
+.at-home .loading {
+  order: 1;
+  text-align: center;
+  padding: 24px;
+  font: 14px var(--mono);
+}
+.at-home footer {
+  order: 2;
+}
+.at-home footer,
+.at-sides {
+  width: min(90%, 1200px);
+  margin-inline: auto;
+}
+.at-hero {
+  background: var(--at-black);
+  color: var(--at-label);
+  padding: 30px max(5vw, (100vw - 1200px) / 2) 36px;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  column-gap: 5vw;
+}
+.at-title {
+  align-self: end;
+}
+.at-title h1,
+.at-sides h2 {
+  margin: 0;
+  font: 500 clamp(56px, 7vw, 96px)/1.03 var(--serif);
+  letter-spacing: -0.064em;
+}
+.at-title h1 em {
+  font-weight: 400;
+}
+.at-title p:not(.at-kicker) {
+  color: #cccfc4;
+  font-size: clamp(15px, 1.23vw, 18px);
+  margin: 14px 0 22px;
+}
+.at-kicker,
+.at-count,
+.at-play h3 {
+  font: 500 11px/1.3 var(--mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.at-kicker {
+  margin: 0 0 14px;
+  color: #edc987;
+}
+.at-print {
+  grid-area: 1 / 2 / 4 / 3;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 450px);
+  aspect-ratio: 1;
+}
+.at-weave {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.at-weave text {
+  font:
+    700 19px Helvetica,
+    Arial,
+    sans-serif;
+  letter-spacing: -1px;
+}
+.at-weave a {
+  cursor: pointer;
+}
+.at-hero[data-cue]:not([data-cue=""]) [data-ring] {
+  opacity: 0.39;
+}
+.at-band:hover circle,
+.at-band:focus-visible circle {
+  fill: white;
+}
+.at-weave [data-ring] {
+  transition: opacity 0.15s ease;
+}
+.at-roster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: center;
+  gap: 0 30px;
+}
+.at-roster a {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  border-top: 1px solid #3a413f;
+  padding: 10px 0;
+}
+.at-roster i,
+.at-dots i {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--voice);
+  flex-shrink: 0;
+}
+.at-roster strong,
+.at-roster small,
+.at-play strong,
+.at-play small {
+  display: block;
+  line-height: 1.35;
+}
+.at-roster strong {
+  font-size: clamp(16px, 1.35vw, 21px);
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+.at-roster small {
+  color: #b6bdb3;
+  font-size: 13px;
+}
+.at-roster b,
+.at-path b,
+.at-list b {
+  margin-left: auto;
+  font-weight: 400;
+}
+.at-roster b {
+  color: #b4b9af;
+  font-size: 18px;
+}
+.at-roster .is-cued,
+.at-roster .is-cued b {
+  color: var(--voice);
+}
+.at-enter,
+.at-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+  width: fit-content;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.at-enter {
+  align-self: start;
+  margin-top: 10px;
+}
+.at-enter span {
+  font-size: 21px;
+}
+.at-more {
+  color: var(--teal);
+}
+.at-more:hover,
+.at-enter:hover,
+.at-play h2 a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.at-sides {
+  display: grid;
+  grid-template-columns: 0.85fr 1.15fr;
+  gap: clamp(40px, 7vw, 110px);
+  padding-top: 48px;
+}
+.at-sides h2 {
+  font-size: clamp(34px, 3.4vw, 50px);
+}
+.at-sides .at-kicker,
+.at-play h3,
+.at-count {
+  color: var(--rust);
+}
+.at-play .at-kicker {
+  margin-bottom: 10px;
+}
+.at-byline {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 10px 0 0;
+}
+.at-tracks {
+  margin: 23px 0 4px;
+}
+.at-tracks > div,
+.at-path {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.at-play strong,
+.at-list a {
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.025em;
+}
+.at-play small,
+.at-list time {
+  font-size: 13px;
+  color: var(--muted);
+}
+.at-tracks a {
+  flex: 1;
+  min-width: 0;
+}
+.at-play a:hover strong,
+.at-list a:hover,
+.at-list a:hover time {
+  color: var(--teal);
+}
+.at-tracks button {
+  background: var(--at-black);
+  color: var(--at-label);
+  font-size: 14px;
+  border-radius: 50%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0 0 3px;
+  border: none;
+}
+.at-tracks button:hover {
+  background: var(--teal);
+}
+.at-play h3 {
+  margin: 37px 0 18px;
+}
+.at-path {
+  padding-block: 15px;
+}
+.at-section,
+.at-list a {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.at-count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.at-filter {
+  display: flex;
+  margin: 19px 0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.at-filter button {
+  min-height: 40px;
+  border-radius: 24px;
+  border: 1px solid #c3c4b8;
+  color: var(--ink);
+  background: none;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.at-filter button[aria-pressed="true"] {
+  color: var(--at-label);
+  background: var(--at-black);
+  border-color: var(--at-black);
+}
+.at-filter button:hover {
+  border-color: var(--ink);
+}
+.at-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+}
+.at-list a {
+  min-height: 46px;
+  line-height: 1.25;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+}
+.at-list time {
+  font: 13px var(--mono);
+  letter-spacing: 0;
+}
+.at-list b {
+  margin: 0;
+}
+.at-dots {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.at-dots i {
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 0.8px #313a3959 inset;
+}
+.at-dots:has(i:nth-child(3):last-child) {
+  padding-right: 13px;
+}
+.at-about {
+  font-size: 16px;
+}
+.at-about a,
+footer button {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+footer button {
+  border: none;
+  color: inherit;
+  background: none;
+  padding: 0;
+  font: inherit;
+}
+footer {
+  font-size: 11px;
+}
+.sidebar[hidden] {
+  display: none;
+}
+.sidebar {
+  min-height: auto;
+}
+.at-home .error {
+  margin: 3rem auto;
+  max-width: 600px;
+  padding: 24px;
+}
+@media (max-width: 940px) {
+  .at-hero {
+    column-gap: 14px;
+  }
+  .at-roster {
+    column-gap: 18px;
+  }
+  .at-roster a {
+    gap: 9px;
+  }
+  .at-sides {
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 36px;
+  }
+  .at-filter button {
+    padding-inline: 9px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 740px) {
+  .masthead {
+    height: 58px;
+    gap: 16px;
+  }
+  .masthead .wordmark {
+    font-size: 21px;
+    letter-spacing: -1px;
+  }
+  .at-nav {
+    gap: 16px;
+    font-size: 13px;
+  }
+  .masthead .search-trigger {
+    border: 0;
+    min-width: 38px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+    margin-right: -8px;
+  }
+  .search-trigger > span:last-child {
+    display: none;
+  }
+  .at-hero {
+    display: flex;
+    flex-direction: column;
+    padding: 24px 5% 14px;
+  }
+  .at-title {
+    align-self: center;
+    text-align: center;
+    order: -1;
+  }
+  .at-title h1 {
+    font-size: clamp(40px, 12vw, 64px);
+  }
+  .at-title p:not(.at-kicker) {
+    margin: 10px auto 6px;
+    font-size: 14px;
+    max-width: 32ch;
+    line-height: 1.35;
+  }
+  .at-kicker {
+    font-size: 10px;
+    margin-bottom: 10px;
+  }
+  .at-print {
+    width: min(69vw, 282px);
+    margin: 2px auto 11px;
+  }
+  .at-roster {
+    column-gap: 15px;
+  }
+  .at-roster a {
+    padding: 9px 0;
+    gap: 8px;
+  }
+  .at-roster strong {
+    font-size: 15px;
+  }
+  .at-roster small {
+    font-size: 12px;
+  }
+  .at-roster i {
+    width: 9px;
+    height: 9px;
+  }
+  .at-roster b {
+    font-size: 14px;
+  }
+  .at-enter {
+    align-self: center;
+    margin-top: 4px;
+  }
+  .at-sides {
+    display: flex;
+    flex-direction: column;
+    padding-top: 30px;
+    gap: 35px;
+  }
+  .at-play {
+    display: contents;
+  }
+  .at-play .at-kicker {
+    margin: 0 0 -24px;
+  }
+  .at-play .at-byline {
+    margin: -24px 0 0;
+  }
+  .at-tracks {
+    margin: -13px 0 -30px;
+  }
+  .at-play h3,
+  .at-path {
+    order: 2;
+    margin: 0 0 -34px;
+  }
+  .at-path:last-child {
+    margin-bottom: 0;
+  }
+  .at-filter {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .at-filter button {
+    min-height: 44px;
+    flex-grow: 1;
+  }
+  .at-list a {
+    font-size: 15px;
+    gap: 12px;
+    min-height: 48px;
+  }
+  .at-roster small {
+    letter-spacing: -0.015em;
+  }
+  .at-studio {
+    order: 1;
+  }
+}
+@media (max-width: 390px) {
+  .at-roster b {
+    display: none;
+  }
+  .at-nav,
+  .masthead {
+    gap: 12px;
+  }
+  .at-filter button {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 354px) {
+  .masthead .wordmark {
+    font-size: 18px;
+  }
+  .at-nav,
+  .masthead {
+    gap: 9px;
+    font-size: 12px;
+  }
+  .at-roster strong {
+    font-size: 14px;
+  }
+  .at-roster small {
+    font-size: 11px;
+  }
+  .at-filter button {
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .at-weave [data-ring] {
+    transition: none;
+  }
+}
+/* The map has its own trail. A second artist selector would suggest a filter
+   on every recording, even when listening across bands. */
+.at-map .workspace {
+  display: block;
+  max-width: 1340px;
+}
+.at-map .mf-topline {
+  margin-bottom: 6px;
+}
+.at-map .mf-controls {
+  padding-top: 4px;
+  margin-bottom: 14px;
+}
+.at-map .mf-trail nav {
+  font-size: 12px;
+}
+.at-map .mf-back {
+  height: 40px;
+  width: 40px;
+}
+.at-map .mf-tabs button {
+  min-height: 44px;
+  padding-bottom: 6px;
+}
+.at-map .mf-filter-row {
+  padding-top: 10px;
+  gap: 8px 16px;
+}
+.at-map .mf-filter-row label,
+.at-map .mf-filter-row select {
+  font-size: 13px;
+}
+.at-map .mf-filter-row select {
+  padding-right: 7px;
+  min-height: 36px;
+  max-width: 200px;
+}
+.at-map .mf-segment button {
+  min-height: 29px;
+  font-size: 12px;
+}
+.at-map .mf-map {
+  background: #eceadf;
+  border-color: #d9d5c9;
+}
+.at-map .mf-center::before {
+  background: radial-gradient(ellipse, #eceadf 58%, transparent 72%);
+}
+.at-map .mf-map-heading,
+.at-map .mf-kicker,
+.at-map .mf-edge-label,
+.at-map .mf-center p {
+  color: #4d5e54;
+}
+.at-map .mf-center p {
+  font-size: 12px;
+}
+.at-map .mf-focus-symbol {
+  height: 56px;
+}
+.at-map .mf-focus-symbol span {
+  font-size: 51px;
+}
+.at-map .mf-focus-symbol i {
+  display: none;
+}
+.at-vinyl {
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #101515 2%, var(--voice) 3% 31%, transparent 32%),
+    repeating-radial-gradient(
+      circle,
+      #101515 0 2px,
+      #3c4140 2.4px 2.8px,
+      #101515 3px 4px
+    );
+  border: 2px solid #101515;
+}
+.at-weave .at-hit:not([href]) {
+  cursor: default;
+}
+@media (max-width: 850px) {
+  .sidebar:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .sidebar:not([hidden]) select {
+    margin: 0;
+  }
+  .at-map main {
+    padding-top: 12px;
+  }
+  .at-map .mf-filter-row {
+    column-gap: 12px;
+  }
+  .at-map .mf-filter-row select {
+    font-size: 13px;
+    width: auto;
+    max-width: 158px;
+  }
+  .at-map .mf-segment button {
+    font-size: 11px;
+  }
+  .at-map .mf-center {
+    padding: 10px 3px;
+  }
+  .at-map .mf-center .mf-kicker {
+    margin-top: 6px;
+  }
+  .at-map .mf-tabs button {
+    font-size: 13px;
+  }
+  .at-map .mf-filter-row > label {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .at-vinyl {
+    width: 64px;
+    height: 64px;
+  }
+}
+.mf-filter-row select[data-mf-filter="releaseType"] {
+  width: 180px;
+  max-width: 100%;
+}
+@media (max-width: 740px) {
+  .at-map .mf-center .mf-focus-symbol {
+    height: 48px;
+  }
+}
+.at-map .mf-map-layout .mf-connections {
+  inset: 0;
+  height: 100%;
+}
+.at-tracks button[aria-pressed="true"] {
+  background: var(--teal);
+  outline: 1.5px solid var(--teal);
+  outline-offset: 2px;
+}
+.at-tracks button[aria-pressed="true"] + a strong::after {
+  content: "In player";
+  font: 11px var(--mono);
+  color: var(--teal);
+  margin-left: 10px;
+  white-space: nowrap;
+}

@@ -1,0 +1,1461 @@
+/* The listening map: one focus, musical connections, and a reversible trail. */
+(function () {
+  "use strict";
+
+  const labels = {
+    person: "Musician",
+    ensemble: "Band / project",
+    release_group: "Release",
+    release: "Release edition",
+    recording: "Recording",
+    composition: "Composition",
+  };
+  const lenses = ["albums", "songs", "projects", "collaborators"];
+  const escape = (value) =>
+    String(value ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const object = (value) => value?.entity || value;
+  const idOf = (value) => object(value)?.id;
+  const nameOf = (value) => object(value)?.name || "Untitled";
+  const typeOf = (value) => object(value)?.type || "";
+  const unique = (items) => [
+    ...new Map(
+      list(items)
+        .filter(idOf)
+        .map((item) => [idOf(item), item]),
+    ).values(),
+  ];
+  const year = (date) =>
+    /^\d{4}/.test(String(date || "")) ? String(date).slice(0, 4) : "";
+  const human = (value) => String(value || "").replace(/_/g, " ");
+  const quantity = (count, singular, plural = `${singular}s`) =>
+    `${count} ${count === 1 ? singular : plural}`;
+  const duration = (ms) =>
+    ms
+      ? `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`
+      : "";
+  const dateLabel = (track) => {
+    if (!track?.date) return "Date not documented";
+    const format = value => {
+      const raw = String(value).replace(/-00/g, "");
+      if (!/^\d{4}-\d\d(-\d\d)?$/.test(raw)) return raw;
+      const date = new Date((raw.length === 7 ? raw + "-01" : raw) + "T12:00:00Z");
+      return Number.isFinite(date.getTime()) ? date.toLocaleDateString("en-US", {
+        month: "short", ...(raw.length === 10 ? {day: "numeric"} : {}),
+        year: "numeric", timeZone: "UTC",
+      }) : raw;
+    };
+    if (track.dateBasis === "session") {
+      const first = format(track.date), last = format(track.dateEnd || track.date);
+      const period = first === last ? first : first + " – " + last;
+      return `Recorded ${period}${track.releaseDate ? ` · released ${year(track.releaseDate)}` : ""}`;
+    }
+    return `Released ${format(track.date)}${track.dateBasis === "release" ? " · session date unknown" : ""}`;
+  };
+  const roleLabel = (person) =>
+    [
+      ...new Set(
+        [
+          ...list(person.roles).filter(
+            (role) =>
+              !["performer", "instrument", "performed together"].includes(role),
+          ),
+          ...list(person.credits).filter(r => r.detail?.disc).map(r => r.detail.scope || `disc ${r.detail.disc}`),
+          ...list(person.instruments).map(
+            (instrument) =>
+              ({
+                membranophone: "percussion",
+                "drums (drum set)": "drums",
+                "drum set": "drums",
+              })[instrument] || instrument,
+          ),
+        ]
+          .map(human)
+          .filter(Boolean),
+      ),
+    ].join(" · ");
+  const normalState = (id, options = {}) => ({
+    id,
+    lens: lenses.includes(options.lens) ? options.lens : "albums",
+    role: options.role || "all",
+    scope: options.scope === "band" ? "band" : "all",
+    bandId: options.bandId || "",
+    personId: options.personId || "",
+    viaMember: options.viaMember || "",
+    compare: options.compare || "",
+    compareTo: options.compareTo || "",
+    pairId: options.pairId || "",
+    query: options.query || "",
+    limit: Number(options.limit) || 24,
+    era: options.era || "all",
+    audio: options.audio === "playable" ? "playable" : "",
+    releaseType: options.releaseType || "album",
+    mapLeft: Math.max(0, Math.floor(Number(options.mapLeft) || 0)),
+    mapRight: Math.max(0, Math.floor(Number(options.mapRight) || 0)),
+    groupBy: ["band", "album", "song"].includes(options.groupBy)
+      ? options.groupBy
+      : "band",
+  });
+  function href(id, options = {}) {
+    const state = normalState(id, options);
+    const params = new URLSearchParams({ focus: id });
+    for (const key of [
+      "lens",
+      "role",
+      "scope",
+      "bandId",
+      "personId",
+      "compare",
+      "compareTo",
+      "pairId",
+      "era",
+      "groupBy",
+      "releaseType",
+      "audio",
+      "mapLeft",
+      "mapRight",
+      "limit",
+    ]) {
+      if (
+        state[key] &&
+        !(["role", "scope"].includes(key) && state[key] === "all")
+      )
+        params.set(key, state[key]);
+    }
+    return `#${params}`;
+  }
+  function parseHash() {
+    const target = window.ListeningAtlas?.destination(location.hash);
+    if (target) return normalState(target);
+    if (!location.hash.startsWith("#focus=")) return null;
+    const params = new URLSearchParams(location.hash.slice(1));
+    return normalState(params.get("focus"), Object.fromEntries(params));
+  }
+  const navigationCache = new Map();
+  function mount(options) {
+    const root =
+      typeof options.container === "string"
+        ? document.querySelector(options.container)
+        : options.container;
+    if (!root) throw new Error("The music map needs a container.");
+    const input = options.index || options.graph || options.archive;
+    const index =
+      typeof input?.focus === "function"
+        ? input
+        : window.createFocusIndex(input);
+    const artworks = options.artworks || window.albumArtwork || {};
+    const stageContainer = options.stageContainer;
+    let state = parseHash() || normalState(options.initialId);
+    let trail = list(history.state?.musicFocus?.trail);
+    let destroyed = false;
+    let focusModel;
+    let topControls = "";
+    root.classList.add("music-focus");
+
+    const get = (id) => index.entity(id);
+    const entityLabel = (value) =>
+      ["release", "release_group"].includes(typeOf(value))
+        ? index.releaseLabel?.(idOf(value))
+          ? `${index.releaseLabel(idOf(value))}${typeOf(value) === "release" ? " edition" : ""}`
+          : labels[typeOf(value)]
+        : labels[typeOf(value)] || "Connection";
+    const hasExactPlayback = (value) =>
+      window.MusicPlayback?.resolve?.(idOf(value))?.match === "track";
+    const exactPlayback = (value) =>
+      hasExactPlayback(value) ? window.MusicPlayback.control(idOf(value)) : "";
+    const track = (value) =>
+      value?.performers ? value : index.track(idOf(value) || value);
+    function representativeRelease(recording) {
+      const family = recording.representativeAlbum;
+      if (family) {
+        // A track added to a later edition must not inherit the first issue's
+        // artwork or year (e.g. Street Woman on the 2021 Broken Shadows CD).
+        const placements = list(recording.releases).filter(r => index.familyOf(r.id) === family.id);
+        if (year(family.date) && placements.length &&
+            placements.every(r => year(r.date) > year(family.date))) {
+          return placements.sort((a, b) => a.date.localeCompare(b.date) ||
+            Number(!!artworks[b.id]) - Number(!!artworks[a.id]))[0];
+        }
+        return family;
+      }
+      return (
+        [...list(recording.releases)].sort(
+          (a, b) =>
+            Number(Boolean(artworks[idOf(b)])) -
+              Number(Boolean(artworks[idOf(a)])) ||
+            String(a.date || "9999").localeCompare(String(b.date || "9999")),
+        )[0] || list(recording.albums)[0]
+      );
+    }
+    const pivot = (entity, body, className = "mf-link", extra = "") =>
+      idOf(entity)
+        ? `<button type="button" class="${className}" data-mf-open="${escape(idOf(entity))}" ${extra}>${body ?? escape(nameOf(entity))}</button>`
+        : "";
+    // Keep the work that connects each performance. A medley can lead to several
+    // different works, and editions of one recording are not additional performances.
+    const versionGroupCache = new Map();
+    function versionGroups(recording) {
+      const id = idOf(recording);
+      if (versionGroupCache.has(id)) return versionGroupCache.get(id);
+      const groups = [], visited = new Set();
+      for (const work of list(recording.works)) {
+        if (visited.has(idOf(work))) continue;
+        const song = index.song(idOf(work));
+        if (!song) continue;
+        for (const linked of list(song.works)) visited.add(idOf(linked));
+        const others = list(song.allInterpretations || song.interpretations).filter(t => idOf(t) !== id);
+        groups.push({work, song, others});
+      }
+      versionGroupCache.set(id, groups);
+      return groups;
+    }
+    function versionsLink(value) {
+      const link = (id, label, count) => id && count
+        ? `<button type="button" class="mf-link mf-all-versions" data-mf-versions="${escape(id)}">${escape(label)} · ${count} ↗</button>` : "";
+      if (typeOf(value) === "recording" && list(value.works).length) {
+        const groups = versionGroups(value);
+        return groups.map(({work, song}) => link(idOf(work),
+          groups.length > 1 ? `Versions of ${nameOf(work)}` : "All versions",
+          song.totalVersionCount ?? list(song.interpretations).length)).join(" ");
+      }
+      const song = index.song(idOf(value));
+      return link(typeOf(value) === "composition" ? idOf(value) : song?.possibleCompositionId,
+        song?.possibleCompositionId ? "Possible versions" : "All versions",
+        song?.totalVersionCount ?? list(song?.interpretations).length);
+    }
+    const probableVersion = (work, other) => work.matchStatus === "inferred" || other.workMatch?.matchStatus === "inferred";
+    function otherAlbumEdges(recording) {
+      const own = new Set(list(recording.albums).map(idOf));
+      const albums = new Map();
+      for (const {work, others} of versionGroups(recording)) {
+        for (const other of others) {
+          const label = probableVersion(work, other) ? "probable version on" : "another version on";
+          const appearances = new Set(list(other.compilationAppearances).map(idOf));
+          for (const album of list(other.albums).filter(a => !appearances.has(idOf(a)))) {
+            const id = idOf(album);
+            if (!own.has(id) && (!albums.has(id) || label === "another version on")) albums.set(id, [album, label]);
+          }
+        }
+      }
+      return [...albums.values()];
+    }
+    function recordingVersions(item) {
+      return versionGroups(item).filter(group => group.others.length).map(({work, others}) => {
+        const title = list(item.works).length > 1 ? `Other recordings of ${nameOf(work)}` : "Other recordings of this song";
+        const cards = others.map(other => {
+          const {album: release, artist, credit} = versionInfo(other);
+          const label = probableVersion(work, other) ? "Probable composition match" : credit;
+          return `<article class="mf-listening-version">${release ? pivot(release, sleeve(release), "mf-version-cover", `aria-label="Open album ${escape(nameOf(release))}"`) : ""}
+            <div>${pivot(other, `<strong>${escape(release ? nameOf(release) : nameOf(other))}</strong> ↗`, "mf-version-artist", `aria-label="Open recording of ${escape(nameOf(other))}${release ? " on " + escape(nameOf(release)) : ""}"`)}
+            <span>${escape([artist, year(release?.date || other.releaseDate || other.date)].filter(Boolean).join(" · "))}</span>${label ? `<small>${escape(label)}</small>` : ""}${exactPlayback(other)}</div></article>`;
+        }).join("");
+        const sources = [...list(work.matchEvidence), ...others.flatMap(other => list(other.workMatch?.matchEvidence))];
+        return `<section class="mf-listening-compare" aria-label="${escape(title)}"><h2>${escape(title)}</h2><div>${cards}</div>${evidenceButton(sources, "Version sources")}</section>`;
+      }).join("");
+    }
+    const versionArtists = (item) => {
+      const direct = list(item.artists);
+      const artists = direct.length ? direct : list(item.releaseArtists);
+      return artists.map(nameOf).join(" & ") + (!direct.length && artists.length ? " (release artist)" : "");
+    };
+    function credits(people, emptyText = "Credits not documented") {
+      return list(people).length
+        ? list(people)
+            .map((person) =>
+              pivot(
+                person,
+                `${escape(nameOf(person))}${roleLabel(person) ? `<small>${escape(roleLabel(person))}</small>` : ""}`,
+                "mf-person",
+              ),
+            )
+            .join("")
+        : `<span class="mf-quiet">${escape(emptyText)}</span>`;
+    }
+    function writingCredits(item) {
+      if (item.attributes?.writing_tradition !== "traditional" || item.trackRelation?.detail?.placement_writers?.length) {
+        return credits(item.writers, "Writer not documented");
+      }
+      const names = list(item.writers).length ? credits(item.writers) : "";
+      return `<span class="mf-quiet">Traditional</span>${names}${evidenceButton(item.evidence, "Writing sources")}`;
+    }
+    function sleeve(entity, className = "", decorative = true) {
+      const item = object(entity);
+      const cover = artworks[item?.id];
+      const url = typeof cover === "string" ? cover : cover?.url;
+      const accessibility = decorative
+        ? 'aria-hidden="true"'
+        : 'role="img" aria-label="' + escape(item?.name + " artwork") + '"';
+      const seed = [...(item?.name || "Music")].reduce(
+        (sum, char) => sum + char.charCodeAt(0),
+        0,
+      );
+      const style = `--mf-cover-hue:${seed % 360};--mf-cover-angle:${(seed % 140) - 70}deg`;
+      if (url && /^(https?:|\/)/.test(url)) {
+        return `<span class="mf-sleeve ${className}" style="${style}" ${accessibility}><img src="${escape(url)}" alt="${decorative ? "" : escape(`${item.name} cover`)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"${cover.fallback ? ` data-fallback="${escape(cover.fallback)}"` : ""}><span class="mf-sleeve-fallback"><i aria-hidden="true"></i><b>${escape(item.name)}</b><small aria-hidden="true">LISTENING ATLAS</small></span></span>`;
+      }
+      return `<span class="mf-sleeve mf-art-failed ${className}" style="${style}" ${accessibility}><span class="mf-sleeve-fallback"><i aria-hidden="true"></i><b>${escape(item?.name)}</b><small aria-hidden="true">LISTENING ATLAS</small></span></span>`;
+    }
+    const billing = album => index.billing?.(idOf(album)) || "";
+    const albumWithArtist = album => [nameOf(album), billing(album)].filter(Boolean).join(" · ");
+    function card(entity, subtitle, className = "") {
+      return pivot(
+        entity,
+        `${sleeve(entity)}<span class="mf-card-caption"><strong>${escape(nameOf(entity))}</strong><small>${escape(subtitle || [billing(entity), year(entity.date), entityLabel(entity)].filter(Boolean).join(" · "))}</small></span><span class="mf-card-arrow" aria-hidden="true">↗</span>`,
+        `mf-album-card ${className}`,
+      );
+    }
+    function empty(title, description) {
+      return `<div class="mf-empty"><span aria-hidden="true">◌</span><strong>${escape(title)}</strong><p>${escape(description)}</p></div>`;
+    }
+    function evidenceButton(ids, label = "Sources") {
+      const clean = [...new Set(list(ids))];
+      return options.onEvidence && clean.length
+        ? `<button type="button" class="mf-source" data-mf-evidence="${escape(JSON.stringify(clean))}">${escape(label)} ↗</button>`
+        : "";
+    }
+    function context() {
+      return state.scope === "band" && state.bandId
+        ? { bandId: state.bandId }
+        : {};
+    }
+    function currentModel() {
+      return index.focus(state.id, context());
+    }
+    function trailLabel(id) {
+      const item = get(id);
+      if (typeOf(item) !== "recording") return nameOf(item);
+      const album = representativeRelease(index.track(id));
+      return album ? `${nameOf(item)} · ${nameOf(album)}` : nameOf(item);
+    }
+    function navigation() {
+      const recent = trail.slice(-4);
+      return `<div class="mf-topline"><div class="mf-trail"><button class="mf-back" type="button" data-mf-action="back" aria-label="Go back to the previous view">←</button><nav aria-label="Exploration trail"><a href="#opportunities">Atlas</a>${recent.map((step, i) => `<span aria-hidden="true">/</span><button type="button" data-mf-trail="${trail.length - recent.length + i}">${escape(trailLabel(step.state.id))}</button>`).join("")}<span aria-hidden="true">/</span><span aria-current="page">${escape(trailLabel(state.id))}</span></nav></div></div>`;
+    }
+    function certainty(entity) {
+      const attributes = object(entity)?.attributes || {};
+      return attributes.inferred ||
+        attributes.status === "inferred" ||
+        entity?.status === "inferred"
+        ? " · inferred"
+        : "";
+    }
+    function versionInfo(item) {
+      const album = representativeRelease(item);
+      const source = window.MusicPlayback?.resolve?.(idOf(item));
+      const namedBand = album && source?.match === "track" &&
+        index.billedArtists?.(index.familyOf(idOf(album))).find(a => a.type === "ensemble" && a.name === source.artist);
+      const artist = namedBand && !list(item.artists).some(a => a.type === "ensemble")
+        ? namedBand.name : list(item.artists).map(nameOf).join(" & ")
+        || (album && billing(album)) || (source?.match === "track" && source.artist)
+        || versionArtists(item) || nameOf(item);
+      const alias = list(album?.attributes?.aliases).find(a => !nameOf(album).includes(`(${a})`));
+      const title = album && (alias ? `${nameOf(album)} (${alias})` : nameOf(album));
+      const release = [title, year(album?.date || item.date), duration(item.lengthMs)].filter(Boolean).join(" · ");
+      // Reviewed originals only. An original-artist flag alone could also
+      // refer to a later performance by the same artist.
+      const credit = item.workMatch?.originalArtist
+        ? ["primary:vast:recording:9", "recording:apple-1440820524"].includes(idOf(item))
+          ? "Original recording" : "Original artist"
+        : item.workMatch?.referencePerformance ? "Reference performance"
+        : item.workMatch?.matchStatus === "inferred" ? "Probable composition match" : "";
+      return { album, artist, release, credit, playable: source?.match === "track" };
+    }
+    function versionListen(item, info = versionInfo(item), label = "Listen") {
+      if (!info.playable) return "";
+      const description = `Listen to ${info.artist}${info.release ? " on " + info.release : ""}`;
+      return `<button type="button" class="mf-version-listen" data-version-listen data-music-listen="${escape(idOf(item))}" data-version-caption="${escape([info.artist, info.release].filter(Boolean).join(" · "))}"${item.workMatch?.originalArtist ? " data-original-version" : ""} aria-pressed="false" aria-controls="music-player" aria-label="${escape(description)}"><span aria-hidden="true">▶</span> ${escape(label)}</button>`;
+    }
+    function versionNode(item, side) {
+      const info = versionInfo(item);
+      const art = info.album ? sleeve(info.album, "mf-node-sleeve") : '<span class="mf-node-mark" aria-hidden="true">♫</span>';
+      const body = `${art}<span class="mf-node-copy"><strong>${escape(info.artist)}</strong><small>${escape(info.release)}</small></span><span class="mf-node-arrow" aria-hidden="true">↗</span>`;
+      const explore = `Explore recording by ${info.artist}${info.release ? " on " + info.release : ""}`;
+      return `<div class="mf-branch mf-branch-${side} mf-recorded-version">${info.credit ? `<span class="mf-edge-label">${escape(info.credit)}</span>` : ""}<div class="mf-recording-card">${pivot(item, body, "mf-map-node", `aria-label="${escape(explore)}"`)}${versionListen(item, info)}</div></div>`;
+    }
+    function node(entity, relation, side) {
+      if (state.lens === "collaborators" && typeOf(get(state.id)) === "person" && typeOf(entity) === "person") {
+        return `<div class="mf-branch mf-branch-${side}"><button type="button" class="mf-map-node" data-mf-pair="${escape(idOf(entity))}"><span class="mf-node-copy"><strong>${escape(nameOf(entity))}</strong><small>Shared music →</small></span></button>${pivot(entity,"Artist page ↗","mf-link la-pair-profile")}</div>`;
+      }
+      if (typeOf(get(state.id)) === "composition" && typeOf(entity) === "recording") return versionNode(entity, side);
+      const isAlbum = ["release", "release_group"].includes(typeOf(entity));
+      const personCredit = typeOf(entity) === "person" && ["release", "release_group", "recording", "composition"].includes(typeOf(get(state.id)));
+      return `<div class="mf-branch mf-branch-${side}">${personCredit ? "" : `<span class="mf-edge-label">${escape(relation + certainty(entity))}</span>`}${pivot(
+        entity,
+        `${isAlbum ? sleeve(entity, "mf-node-sleeve") : `<span class="mf-node-mark" aria-hidden="true">${typeOf(entity) === "person" ? "●" : typeOf(entity) === "composition" ? "♮" : "♫"}</span>`}<span class="mf-node-copy">${personCredit ? "" : `<small>${escape(entityLabel(entity))}${entity.date && typeOf(entity) !== "person" ? ` · ${year(entity.date)}` : ""}</small>`}<strong>${escape(nameOf(entity))}</strong>${isAlbum ? `<small class="mf-billed">${escape(billing(entity))}</small>` : personCredit && relation !== "written by" ? `<small class="mf-credit-instrument">${escape(relation + certainty(entity))}</small>` : ""}</span><span class="mf-node-arrow" aria-hidden="true">↗</span>`,
+        "mf-map-node",
+      )}</div>`;
+    }
+    function mapPager(key, page, total, size, title) {
+      const pages = Math.max(1, Math.ceil(total / size));
+      if (pages === 1) return "";
+      return `<nav class="mf-map-pager" aria-label="Browse ${escape(title)}"><button type="button" data-mf-map-side="${key}" data-mf-map-page="${page - 1}" aria-label="Previous ${escape(title)}"${page === 0 ? " disabled" : ""}>← Previous</button><span>Page ${page + 1} of ${pages}</span><button type="button" data-mf-map-side="${key}" data-mf-map-page="${page + 1}" aria-label="Next ${escape(title)}"${page + 1 >= pages ? " disabled" : ""}>Next →</button></nav>`;
+    }
+    function mapSide(items, side, title, size = 2) {
+      const key = side === "left" ? "mapLeft" : "mapRight";
+      const page = Math.min(
+        state[key],
+        Math.max(0, Math.ceil(items.length / size) - 1),
+      );
+      state[key] = page;
+      const start = page * size;
+      const visible = items.slice(start, start + size);
+      return {
+        visible,
+        html: `<div class="mf-map-side"><div class="mf-map-side-heading"><strong>${escape(title)}</strong>${items.length > size ? `<span role="status">${start + 1}–${start + visible.length} of ${items.length}</span>` : ""}</div><div class="mf-map-nodes${visible.length > 2 ? " mf-map-group" : ""}">${visible.map(([item, relation]) => node(item, relation, side)).join("") || `<p class="mf-map-empty">No connections in this view</p>`}</div>${mapPager(key, page, items.length, size, title)}</div>`,
+      };
+    }
+    // Only the side for players identifies performers. Writing and production
+    // stay separate even when the same person has several jobs on the track.
+    function trackCredits(recording) {
+      const albumPlayers = index.albumPersonnel?.(recording) || [];
+      return [[recording.writers, "Written by"], [recording.producers, "Produced by"],
+        [albumPlayers, "Also on album · track unconfirmed"]]
+        .filter(([people]) => list(people).length)
+        .map(([people, label]) => `<div class="mf-recording-credit"><span>${label}</span>${unique(people).map(p => pivot(p)).join(" · ")}</div>`).join("");
+    }
+    function recordingAlbums(recording) {
+      const seen = new Set(list(recording.compilationAppearances).map(idOf));
+      return [representativeRelease(recording), ...list(recording.albums), ...list(recording.releases)]
+        .filter(item => {
+          if (!item) return false;
+          const family = index.familyOf(item.id);
+          if (seen.has(family)) return false;
+          seen.add(family);
+          return true;
+        });
+    }
+    function stage(model) {
+      if (
+        state.pairId &&
+        typeOf(get(state.id)) === "person" &&
+        typeOf(get(state.pairId)) === "person"
+      ) {
+        const a = get(state.id),
+          b = get(state.pairId);
+        const connection = index.pair(state.id, state.pairId, context());
+        const connectionLabel = list(connection.recordings).length ? "recorded together" :
+          list(connection.sharedReleases).length ? "shared release credits" :
+            list(connection.productionCredits).length ? "production connection" : "shared music";
+        return `<section class="mf-pair-map" aria-label="Shared music"><span class="mf-kicker">TWO MUSICIANS / SHARED MUSIC</span><h1 tabindex="-1">${escape(a.name)} <em>&</em> ${escape(b.name)}</h1><div class="mf-pair-nodes">${pivot(
+          a,
+          `<span class="mf-avatar" aria-hidden="true">${escape(
+            a.name
+              .split(" ")
+              .map((part) => part[0])
+              .slice(0, 2)
+              .join(""),
+          )}</span><strong>${escape(a.name)}</strong><span aria-hidden="true">↗</span>`,
+          "mf-pair-node",
+        )}<span class="mf-pair-connection"><i></i><small>${escape(connectionLabel)}</small><i></i></span>${pivot(
+          b,
+          `<span class="mf-avatar" aria-hidden="true">${escape(
+            b.name
+              .split(" ")
+              .map((part) => part[0])
+              .slice(0, 2)
+              .join(""),
+          )}</span><strong>${escape(b.name)}</strong><span aria-hidden="true">↗</span>`,
+          "mf-pair-node",
+        )}</div></section>`;
+      }
+      const entity = object(model.entity) || get(state.id);
+      const type = entity?.type;
+      let centerPlayer = ["release", "release_group", "recording"].includes(type)
+        ? window.MusicPlayback?.control(state.id) || "" : "";
+      let versionCount = 0, featuredCover = "", recordingArtist = "", creditSummary = "";
+      let left = [],
+        right = [];
+      let leftTitle = "Artists & editions",
+        rightTitle = ({ composer: "Composers", writer: "Writers", producer: "Producers" })[state.role] || "Performers",
+        artistItems;
+      if (["release", "release_group"].includes(type)) {
+        const album = index.album(state.id);
+        const tracks = visibleAlbumTracks(album);
+        leftTitle = "Tracks";
+        left = tracks.map((item, i) => [item, `track ${item.disc > 1 ? item.disc + "." : ""}${item.position || i + 1}`]);
+        const group =
+          { composer: "writers", writer: "writers", producer: "producers" }[
+            state.role
+          ] || "performers";
+        const releaseCredits = group === "performers" ? list(album.releasePerformers)
+          : group === "producers" ? list(album.releaseProducers) : [];
+        const people = new Map();
+        for (const credit of [...releaseCredits, ...tracks.flatMap(item => list(item[group]))]) {
+          if (state.role === "composer" && !list(credit.roles).includes("composer")) continue;
+          const id = idOf(credit);
+          const person = people.get(id) || { ...credit, roles: [], instruments: [] };
+          person.roles = [...new Set([...person.roles, ...list(credit.roles)])];
+          person.instruments = [...new Set([...person.instruments, ...list(credit.instruments)])];
+          people.set(id, person);
+        }
+        const contributors = [...people.values()].sort((a, b) =>
+          Number(typeOf(b) === "person") - Number(typeOf(a) === "person") || nameOf(a).localeCompare(nameOf(b)));
+        if (state.personId)
+          contributors.sort(
+            (a, b) =>
+              Number(idOf(b) === state.personId) -
+              Number(idOf(a) === state.personId),
+          );
+        right = contributors.map(person => [person, roleLabel(person) || "Performer"]);
+      } else if (type === "recording") {
+        const recording = index.track(state.id);
+        recordingArtist = versionArtists(recording);
+        creditSummary = trackCredits(recording);
+        const ownReleases = recordingAlbums(recording).map(item => [item, "Released on"]);
+        const works = versionGroups(recording).map(({work, others}) => [work,
+          work.matchStatus === "inferred" ? "Probable composition match" :
+            others.length ? `Compare ${others.length + 1} recordings` : "A version of"]);
+        left = [...works, ...ownReleases];
+        const people = state.role === "producer" ? list(recording.producers)
+          : ["writer", "composer"].includes(state.role) ? list(recording.writers)
+          : list(recording.performers);
+        right = people.filter(item => state.role !== "composer" || list(item.roles).includes("composer"))
+          .filter(item => !state.personId || idOf(item) === state.personId)
+          .map(item => [item, roleLabel(item) || "Performer"]);
+        leftTitle = "Composition & releases";
+      } else if (type === "composition") {
+        const song = index.song(state.id, context());
+        left = list(song.writers).map((item) => [item, "written by"]);
+        const versions = unique(list(song.interpretations).filter(matchesRole).filter(matchesPeriod));
+        versionCount = versions.length;
+        const all = list(song.allInterpretations || song.interpretations);
+        const featured = all.find(item => item.workMatch?.originalArtist)
+          || all.find(item => item.workMatch?.referencePerformance);
+        if (featured) {
+          const info = versionInfo(featured);
+          const outside = versions.some(item => idOf(item) === idOf(featured)) ? "" : " · outside current filters";
+          const explore = `Explore recording by ${info.artist}${info.release ? " on " + info.release : ""}`;
+          if (info.album) featuredCover = pivot(info.album, sleeve(info.album, "mf-original-sleeve"),
+            "mf-original-cover", `aria-label="Open album ${escape(albumWithArtist(info.album))}"`);
+          centerPlayer = `<div class="mf-center-version"><small>${escape(info.credit + outside)}</small>${pivot(featured, `<strong>${escape(info.artist)} ↗</strong><small>${escape(info.release)}</small>`, 'mf-link mf-center-explore', `aria-label="${escape(explore)}"`)}${versionListen(featured, info, "Listen to " + info.artist)}</div>`;
+        }
+        right = versions.filter(item => idOf(item) !== idOf(featured)).map(item => [item, "recorded version"]);
+        leftTitle = "Writers";
+        rightTitle = featured ? "Other recordings" : "Recorded versions";
+      } else {
+        const selected =
+          typeof window.MusicFocusArtist?.items === "function"
+            ? window.MusicFocusArtist.items({
+                state,
+                model,
+                index,
+                helpers: { matchesPeriod, hasExactPlayback },
+              })
+            : list(model[state.lens]).filter(matchesRole).filter(matchesPeriod);
+        const relations = {
+          albums:
+            state.role === "composer"
+              ? "composed music on"
+              : state.role === "performer"
+                ? "performed on"
+                : state.role === "producer"
+                  ? "produced"
+                  : "release credits",
+          songs:
+            state.role === "composer"
+              ? "composed"
+              : state.role === "performer"
+                ? "performed a version of"
+                : "connected through credits",
+          projects: type === "ensemble" ? "documented member" : "member of",
+          collaborators: "recorded together",
+        };
+        const edge = (item) => {
+          if (state.lens === "collaborators") return [item,
+            list(item.recordings).length ? "recorded together" : list(item.sharedReleases).length ?
+              "shared release credits" : "production connection"];
+          if (
+            state.lens === "projects" &&
+            type === "person" &&
+            !item.memberships?.length
+          )
+            return [item, "recording credit with"];
+          return [item, relations[state.lens]];
+        };
+        artistItems = list(selected).map(edge);
+        const page = Math.min(
+          state.mapLeft,
+          Math.max(0, Math.ceil(artistItems.length / 4) - 1),
+        );
+        state.mapLeft = page;
+        left = artistItems.slice(page * 4, page * 4 + 2);
+        right = artistItems.slice(page * 4 + 2, page * 4 + 4);
+      }
+      const albumType = ["release", "release_group"].includes(type);
+      const releaseNouns = {
+        album: "album",
+        live_album: "live album",
+        ep: "EP",
+        single: "single",
+        compilation: "compilation",
+        playlist: "playlist",
+        bootleg: "bootleg recording",
+        broadcast: "broadcast",
+        unknown: "unclassified release",
+        all: "release",
+      };
+      const category =
+        state.lens === "albums"
+          ? releaseNouns[state.releaseType] || "release"
+          : state.lens === "songs"
+            ? "song / recording"
+            : state.lens === "projects"
+              ? type === "ensemble"
+                ? "member"
+                : "band / project"
+              : "collaborator";
+      const categoryPlural =
+        state.lens === "songs"
+          ? "songs & recordings"
+          : state.lens === "projects" && type !== "ensemble"
+            ? "bands & projects"
+            : `${category}s`;
+      const count =
+        type === "composition"
+          ? `${quantity(versionCount, "recorded version")} in this view`
+          : albumType
+            ? `${quantity(visibleAlbumTracks(index.album(state.id)).length, "track")} in this view`
+            : type === "recording"
+              ? dateLabel(index.track(state.id))
+              : `${quantity(artistItems.length, category, categoryPlural)} in this view`;
+      const leftSide = artistItems ? null : mapSide(left, "left", leftTitle, type === "composition" && left.length === 3 ? 3 : 2);
+      const rightSide = artistItems
+        ? null
+        : mapSide(right, "right", rightTitle,
+          right.length === 3 || (rightTitle === "Performers" && right.length === 4)
+            ? right.length : 2);
+      const visibleLeft = leftSide ? leftSide.visible : left;
+      const visibleRight = rightSide ? rightSide.visible : right;
+      const artistStart = state.mapLeft * 4;
+      const mapTitle =
+        state.lens === "albums"
+          ? index.releaseTypes?.find((item) => item.value === state.releaseType)
+              ?.label || "Releases"
+          : state.lens === "songs"
+            ? "Songs & recordings"
+            : state.lens;
+      const mapSummary = artistItems
+        ? `${artistItems.length ? `${artistStart + 1}–${artistStart + left.length + right.length} of ` : ""}${quantity(artistItems.length, category, categoryPlural)} · current filters`
+        : `${quantity(left.length + (type === "composition" ? versionCount : right.length), "connection")} · current filters`;
+      const paths = (side, items) =>
+        items
+          .map((_, i) => {
+            const endX = side === "left" ? 240 : 760;
+            const middleX = side === "left" ? 340 : 660;
+            const targetY = items.length > 2 ? (i + 0.5) * 420 / items.length : items.length === 1 ? 210 : i === 0 ? 140 : 290;
+            return `<path d="M500 210 C${middleX} 210 ${middleX} ${targetY} ${endX} ${targetY}"/>`;
+          })
+          .join("");
+      const member = window.ListeningAtlas?.members?.find(m => m.id === state.id);
+      const bandMark = window.ListeningAtlas?.band === state.id;
+      const atlasMark = member || bandMark
+        ? `<div class="at-vinyl" style="--voice:${member?.color || "#f4ead3"}" aria-hidden="true"></div>`
+        : "";
+      return `<section class="mf-map"${type === "composition" ? ` data-composition-id="${escape(state.id)}"` : ""} aria-label="Connections around ${escape(entity?.name)}"><div class="mf-map-heading"><span class="mf-kicker">THE LISTENING MAP</span><span>${escape(albumType ? "Release / tracks / credits" : type === "composition" ? "One composition / many performances" : type === "recording" ? "Recording / releases / credits" : mapTitle)}</span></div><div class="mf-map-layout"><svg class="mf-connections" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">${paths("left", visibleLeft)}${paths("right", visibleRight)}<circle cx="500" cy="210" r="7"/></svg>${leftSide ? leftSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${left.map(([item, relation]) => node(item, relation, "left")).join("")}</div></div>`}<div class="mf-center ${albumType ? "mf-center-album" : ""}">${albumType ? sleeve(entity, "mf-focus-sleeve", false) : featuredCover || atlasMark || `<div class="mf-focus-symbol ${type === "person" ? "mf-person-symbol" : ""}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>${type === "composition" ? "♮" : type === "recording" ? "♫" : ""}</span></div>`}<span class="mf-kicker">${escape(entityLabel(entity))}${certainty(entity)}</span>${albumType && window.AtlasListening ? `<h2>${escape(entity?.name)}</h2>` : `<h1 tabindex="-1">${escape(entity?.name)}</h1>`}${albumType ? `<div class="mf-billing">${list(index.billedArtists?.(state.id) || index.album(state.id).artists).map(a => pivot(a)).join(" &amp; ")}</div>` : escape(recordingArtist)}<p>${escape(count)}</p>${centerPlayer}${type === "recording" && window.AtlasListening ? window.AtlasListening.saveButton(index.track(state.id)) : ""}${creditSummary}${state.personId ? `<span class="mf-context-note">Following ${escape(nameOf(get(state.personId)))}</span>` : ""}</div>${rightSide ? rightSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${right.map(([item, relation]) => node(item, relation, "right")).join("")}</div></div>`}</div><div class="mf-map-foot"><span role="status">${escape(mapSummary)}</span><button type="button" class="mf-map-results" data-mf-action="${type === "composition" ? "versions" : "results"}">${type === "composition" ? "Recording timeline" : "View results"} ↓</button></div>${artistItems ? mapPager("mapLeft", state.mapLeft, artistItems.length, 4, mapTitle) : ""}</section>`;
+    }
+    function sectionHeading(title, description, count) {
+      return `<div class="mf-section-heading"><div><h2>${escape(title)}${Number.isFinite(count) ? `<span>${count}</span>` : ""}</h2>${description ? `<p>${escape(description)}</p>` : ""}</div></div>`;
+    }
+    function filters(showLenses = true, extra = "") {
+      const currentType = typeOf(get(state.id));
+      const band = ["person","composition"].includes(currentType) ? get(state.bandId) : null;
+      const person = get(state.personId);
+      const periods = [
+        ["all", "All years"],
+        ["before2000", "Before 2000"],
+        ["2000s", "2000–2009"],
+        ["2010s", "2010–2019"],
+        ["2020s", "2020–2029"],
+        ["undated", "Date unknown"],
+      ];
+      if (showLenses && state.lens === "albums")
+        extra = `<label>Release type <select data-mf-filter="releaseType" aria-label="Filter release type">${(
+          index.releaseTypes || [
+            { value: "album", label: "Artist albums" },
+            { value: "all", label: "All releases" },
+          ]
+        )
+          .map(
+            ({ value, label }) =>
+              `<option value="${escape(value)}"${state.releaseType === value ? " selected" : ""}>${escape(value === "album" ? "Albums (including live)" : value === "all" ? "All releases" : label)}</option>`,
+          )
+          .join("")}</select></label>${extra}`;
+      extra += `<label>Period <select data-mf-filter="era" aria-label="Filter by period">${periods.map(([id, text]) => `<option value="${id}"${state.era === id ? " selected" : ""}>${text}</option>`).join("")}</select></label>`;
+      topControls = `<div class="mf-controls">${showLenses ? `<nav class="mf-tabs" aria-label="Explore connections">${lenses.map((lens) => `<button type="button" data-mf-lens="${lens}" aria-pressed="${state.lens === lens}">${lens === "albums" ? "Releases" : lens[0].toUpperCase() + lens.slice(1)}</button>`).join("")}</nav>` : ""}<div class="mf-filter-row"><label>Credit <select data-mf-filter="role" aria-label="Filter by credit role"><option value="all"${state.role === "all" ? " selected" : ""}>All roles</option><option value="performer"${state.role === "performer" ? " selected" : ""}>Performer</option><option value="composer"${state.role === "composer" ? " selected" : ""}>Composer</option><option value="writer"${state.role === "writer" ? " selected" : ""}>All writing</option><option value="producer"${state.role === "producer" ? " selected" : ""}>Producer</option></select></label>${band ? `<div class="mf-segment" role="group" aria-label="Version scope"><button type="button" data-mf-scope="band" aria-pressed="${state.scope === "band"}">${escape(band.name)}</button><button type="button" data-mf-scope="all" aria-pressed="${state.scope === "all"}">All artists</button></div>` : ""}${person ? `<span class="mf-filter-chip">${escape(person.name)} <button type="button" data-mf-action="clear-person" aria-label="Clear musician filter">×</button></span>` : ""}${extra}<button class="mf-clear-filters" type="button" data-mf-action="clear"${state.role === "all" && !state.personId && !state.query && state.era === "all" && state.releaseType === "album" && !state.audio ? " hidden" : ""}>Clear filters</button></div></div>`;
+      return "";
+    }
+    function matchesRole(item) {
+      if (state.role === "all" && !state.personId) return true;
+      let recording;
+      if (typeOf(item) === "recording" || item.performers)
+        recording = track(item);
+      if (recording) {
+        const people =
+          state.role === "composer"
+            ? list(recording.writers).filter((person) =>
+                list(person.roles).includes("composer"),
+              )
+            : state.role === "writer"
+              ? recording.writers
+              : state.role === "performer"
+                ? recording.performers
+                : state.role === "producer"
+                  ? list(recording.producers)
+                  : [
+                      ...list(recording.performers),
+                      ...list(recording.writers),
+                      ...list(recording.producers),
+                    ];
+        return list(people).some(
+          (person) => !state.personId || idOf(person) === state.personId,
+        );
+      }
+      if (state.role === "composer" && item.composedCount > 0) return true;
+      if (state.role === "performer" && item.performedCount > 0) return true;
+      if (state.role === "producer" && item.producedCount > 0) return true;
+      return list(item.roles).some((role) =>
+        state.role === "composer"
+          ? role === "composer"
+          : state.role === "writer"
+            ? ["composer", "writer", "lyricist"].includes(role)
+            : role.includes(state.role),
+      );
+    }
+    function matchesPeriod(item) {
+      if (state.era === "all") return true;
+      let dates = [item.date, item.membership?.detail?.begin];
+      if (typeOf(item) === "composition")
+        dates = list(index.song(idOf(item), context())?.interpretations).map(
+          (version) => version.date,
+        );
+      else if (list(item.recordings).length)
+        dates = item.recordings.map((version) => version.date);
+      const years = dates.map(year).filter(Boolean).map(Number);
+      if (state.era === "undated") return !years.length;
+      if (state.era === "before2000")
+        return years.some((value) => value < 2000);
+      const decade = Number(state.era.slice(0, 4));
+      return years.some((value) => value >= decade && value < decade + 10);
+    }
+    function albumIntro(album) {
+      const artists = list(index.billedArtists(state.id));
+      const players = unique(album.tracks.flatMap(t => t.performers).filter(p => typeOf(p) === "person"));
+      const names = players.slice(0, 6).map(p => pivot(p)).join(" · ");
+      const other = players.length > 6 ? ` <small>+${players.length - 6} more</small>` : "";
+      return `<header class="la-record">
+        ${sleeve(album, "la-cover", false)}
+        <div><small>${escape([year(album.date), entityLabel(album.entity), quantity(album.tracks.length, "track")].filter(Boolean).join(" · "))}</small>
+        <h1 tabindex="-1">${escape(nameOf(album))}</h1>
+        <div class="la-billed">${artists.map(a => pivot(a)).join(" &amp; ")}</div>
+        ${window.MusicPlayback.control(state.id)}</div>
+        ${names ? `<div class="la-players"><small>Players on this album</small><div>${names}${other}</div></div>` : ""}</header>`;
+    }
+    function compactTrack(item, i, album) {
+      const listening = window.AtlasListening;
+      const writers = list(item.writers);
+      const matches = t => hasExactPlayback(t) && !window.MusicPlayback.resolve(t.id)?.editionMatch;
+      const groups = versionGroups(item).filter(g => g.others.some(matches));
+      const versions = unique(groups.flatMap(g => g.song.allInterpretations || g.song.interpretations)).filter(matches);
+      const count = versions.length;
+      const position = item.disc > 1 ? item.disc + "." + item.position : item.position || i + 1;
+      const otherPlayers = index.albumPersonnel?.(item, album) || [];
+      const people = !list(item.performers).length && list(album.releasePerformers).length
+        ? `<div><span class="mf-credit-label">Album personnel · track unconfirmed</span>${credits(album.releasePerformers)}</div>`
+        : `<div><span class="mf-credit-label">${item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" : "Performed by"}</span>${credits(item.performers)}</div>${otherPlayers.length ? `<div><span class="mf-credit-label">Also on album · track unconfirmed</span>${credits(otherPlayers)}</div>` : ""}`;
+      const controls = listening.listen(item) || exactPlayback(item);
+      const writerLine = writers.length && item.attributes?.writing_tradition !== "traditional"
+        ? `<div class="la-written">Written by ${writers.map(w => pivot(w)).join(", ")}</div>` : "";
+      const performers = list(item.performers).filter(p => typeOf(p) === "person");
+      const playerLine = performers.length ? `<div class="la-personnel">${performers.slice(0, 5).map(p => pivot(p)).join(" · ")}${performers.length > 5 ? " +" + (performers.length - 5) : ""}</div>` : "";
+      const comparison = groups.map(({work,song}) => {
+        const items = list(song.allInterpretations || song.interpretations).filter(matches);
+        return `<div class="la-versions" data-local-versions data-composition-id="${escape(work.id)}">
+          <div class="la-section"><h3>${escape(groups.length > 1 ? nameOf(work) : "Compare recordings")}</h3><button type="button" class="mf-link" data-mf-versions="${escape(work.id)}">Full timeline ↗</button></div>
+          ${items.map(t => {
+            const info = versionInfo(t);
+            const credit = probableVersion(work,t) ? "Probable composition match" : info.credit;
+            const tag = t.id === item.id ? "On this album" : credit;
+            return `<div class="la-version-row">${timelineCover(t)}
+              ${pivot(t, `<strong>${escape(info.artist)} ↗</strong><small>${escape(info.release)}</small>${tag ? `<em>${escape(tag)}</em>` : ""}`, "la-title")}
+              ${versionListen(t,info)}${listening.saveButton(t)}</div>`;
+          }).join("")}
+          <div class="la-inline"></div>
+        </div>`;
+      }).join("");
+      const title = item.trackTitle || item.name;
+      return `<article class="mf-track-row la-album-row" data-track="${escape(item.id)}">
+        <span class="mf-track-number">${escape(position)}</span>
+        <div class="la-song">${pivot(item,`<strong>${escape(title)}</strong> ↗`,"mf-track-title")}${writerLine}</div>
+        <div class="la-on-track">${playerLine ? "<small>Performed by</small>" + playerLine : ""}</div>
+        <span class="la-time">${duration(item.lengthMs)}</span><div class="la-actions">${controls}${listening.saveButton(item)}</div>
+        <details name="album-track" class="la-reveal">
+          <summary>Credits${count > 1 ? ` <span>· ${count} versions</span>` : ""}</summary>
+          <div class="mf-track-credits">${people}<div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>
+            ${list(item.producers).length ? `<div><span class="mf-credit-label">Produced by</span>${credits(item.producers)}</div>` : ""}</div>
+          ${item.attributes?.performer_credit_caveat ? `<p class="mf-note">${escape(item.attributes.performer_credit_caveat)}</p>` : ""}
+          ${comparison}
+          <div class="la-row-paths"></div>
+        </details>
+      </article>`;
+    }
+    function songRow(value, i, withComparison = false, album = null) {
+      const item = track(value);
+      const entity = object(item);
+      if (!item || !entity) return "";
+      if (album && window.AtlasListening) return compactTrack(item, i, album);
+      const albumLineup = !list(item.performers).length && list(album?.releasePerformers).length;
+      const peopleLabel = item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" :
+        albumLineup ? "Album personnel" : "Performed by";
+      const note = item.attributes?.performer_credit_caveat || (albumLineup ? "Individual track personnel have not been documented." : "");
+      return `<article class="mf-track-row"><span class="mf-track-number">${escape(value.disc > 1 ? `${value.disc}.${value.position || i + 1}` : value.position || i + 1)}</span><div class="mf-track-main"><div class="mf-track-heading">${pivot(entity, `<strong>${escape(value.trackTitle || entity.name)}</strong><span aria-hidden="true">↗</span>`, "mf-track-title")}${withComparison ? versionListen(value) : exactPlayback(entity)}${window.AtlasListening?.saveButton(item) || ""}</div>${album ? "" : `<div class="mf-track-meta">${[
+        representativeRelease(item),
+      ]
+        .filter(Boolean)
+        .map((album) => pivot(album, escape(nameOf(album))))
+        .join(
+          "",
+        )}${versionArtists(item) ? `<span>${escape(versionArtists(item))}</span>` : ""}${withComparison && item.workMatch?.originalArtist ? `<strong>${escape(versionInfo(item).credit)}</strong>` : ""}${item.date ? `<span>${escape(dateLabel(item))}</span>` : ""}</div>`}${item.workMatch?.identityStatus === "inferred" ? `<p class="mf-probable">Probable same-composition link${evidenceButton(item.workMatch.identityEvidence, "Identity sources")}</p>` : ""}${
+        list(item.works).length
+          ? `<div class="mf-work-links"><span>Composition</span>${list(
+              item.works,
+            )
+              .map(
+                (work) =>
+                  `${pivot(work)}${work.matchStatus === "inferred" ? `<span class="mf-probable">Probable composition match</span>${evidenceButton(work.matchEvidence, "Match sources")}` : ""}`,
+              )
+              .join(" · ")}</div>`
+          : ""
+      }${withComparison ? "" : album ? albumVersionLinks(item) : versionsLink(item)}<div class="mf-track-credits"><div><span class="mf-credit-label">${peopleLabel}</span>${credits(albumLineup ? album.releasePerformers : item.performers)}</div><div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>${list(item.producers).length ? `<div><span class="mf-credit-label">Produced by</span>${credits(item.producers)}</div>` : ""}</div>${note ? `<span class="mf-partial-credit">${escape(note)}</span>` : ""}${withComparison ? `<button type="button" class="mf-compare-button" data-mf-compare="${escape(entity.id)}" aria-pressed="${[state.compare, state.compareTo].includes(entity.id)}">${state.compare === entity.id ? "First version selected" : state.compareTo === entity.id ? "Comparing this version" : "Compare lineup"}<span aria-hidden="true"> ⇄</span></button>` : ""}</div><span class="mf-duration">${duration(value.lengthMs)}</span></article>`;
+    }
+    function albumVersionLinks(item) {
+      const albums = otherAlbumEdges(item);
+      if (!albums.length) return versionsLink(item);
+      const links = albums.map(([album, label]) => {
+        const note = label === "probable version on" ? ' <small>(probable)</small>' : "";
+        return pivot(album, escape(albumWithArtist(album)) + note, "mf-link", `aria-label="${escape(label)} ${escape(albumWithArtist(album))}"`);
+      });
+      const visible = links.slice(0, 2).join(" · ");
+      const more = links.length > 2 ? `<details><summary>${links.length - 2} more</summary>${links.slice(2).join(" · ")}</details>` : "";
+      return `<div class="mf-track-other-albums"><span>Versions on other releases</span> ${visible} ${more}</div>${versionsLink(item)}`;
+    }
+    function visibleAlbumTracks(album) {
+      return list(album.tracks)
+        .filter(
+          (t) =>
+            state.scope !== "band" ||
+            !state.bandId ||
+            list(t.bands).some((band) => band.id === state.bandId),
+        )
+        .filter(matchesRole)
+        .filter(matchesPeriod);
+    }
+    function editionLabel(edition) {
+      const formats = list(edition?.attributes?.media_formats).map(f =>
+        f === "Digital Media" ? "Digital edition" : f.replace(/^(\d+)" Vinyl$/, "$1-inch vinyl"));
+      const code = edition?.attributes?.country;
+      let region = { XW: "Worldwide", XE: "Europe" }[code];
+      if (!region && /^[A-Z]{2}$/.test(code || "") && typeof Intl.DisplayNames === "function") {
+        region = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code);
+      }
+      return [...formats, region].filter(Boolean).join(" · ") || "Release edition";
+    }
+    function albumPanel() {
+      const album = index.album(state.id);
+      const tracks = visibleAlbumTracks(album);
+      const edition = get(album.representativeEditionId) || album.entity;
+      const appearances = visibleAlbumTracks({tracks: album.unpositioned});
+      const otherRecordings = appearances.length
+        ? `<section class="mf-editions"><h3>Also documented on this release</h3><p>Track positions are unavailable for these recordings.</p><div class="mf-person-list">${appearances.map(item => pivot(item)).join("")}</div></section>` : "";
+      const artwork = artworks[state.id] || artworks[album.familyId];
+      const artworkSource = /^https?:/.test(artwork?.source || "")
+        ? `<a href="${escape(artwork.source)}" target="_blank" rel="noopener noreferrer">Artwork source ↗</a>`
+        : "";
+      const aliases = [...new Set([...list(album.attributes?.aliases), ...list(edition?.attributes?.aliases)])].filter(a => typeof a === "string" && !nameOf(album).includes(`(${a})`));
+      const caption = [
+        year(album.date) || "Release date not documented",
+        list(album.artists).map(nameOf).join(", "),
+        entityLabel(album.entity),
+        aliases.length ? "Also released as " + aliases.join(", ") : "",
+        list(album.editions).length > 1
+          ? editionLabel(edition)
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const description = album.attributes?.archival_series && album.description;
+      const releaseCredits = [[album.releasePerformers, "Album personnel"], [album.releaseProducers, "Album produced by"]]
+        .filter(([people]) => list(people).length)
+        .map(([people,title]) => `<div><span class="mf-credit-label">${title}</span><div class="mf-person-list">${credits(people)}</div></div>`).join("");
+      const albumSources = [...list(album.releasePerformers), ...list(album.releaseProducers)].flatMap(p => list(p.evidence));
+      const total = list(album.tracks).length;
+      const showAll = tracks.length < total ? `<button class="mf-link" type="button" data-mf-action="all-tracks">Show all ${total} tracks</button>` : "";
+      const preferred = album.selectedEditionId && album.bestEditionId !== album.selectedEditionId ? get(album.bestEditionId) : null;
+      const richer = preferred && index.album(preferred.id).tracks.filter(t => t.performers.length && t.writers.length).length >
+        album.tracks.filter(t => t.performers.length && t.writers.length).length;
+      const compare = richer ? `<p class="mf-note">${pivot(preferred, escape("View fuller track credits · " + editionLabel(preferred)))}</p>` : "";
+      return `${filters(false)}${description ? `<p class="mf-release-context">${escape(description)}</p>` : ""}${releaseCredits ? `<details class="la-credits"><summary>Album credits</summary><section class="mf-release-credits">${releaseCredits}${evidenceButton(albumSources, "Album credit sources")}</section></details>` : ""}${sectionHeading(album.attributes?.tracklist_partial ? "Indexed tracks" : "Tracklist", window.AtlasListening && !aliases.length ? "" : caption, tracks.length)}${showAll}${compare}${tracks.length ? `<div class="mf-tracklist">${tracks.map((item, i) => songRow(item, i, false, album)).join("")}</div>` : total ? empty("No tracks match these filters", "") : empty("Tracklist unavailable", "This release has no numbered tracks in the archive.")}${
+        list(album.editions).length > 1
+          ? `<details class="mf-editions"><summary>${album.editions.length} documented editions</summary><div>${list(
+              album.editions,
+            )
+              .map(
+                (item) =>
+                  `<div>${pivot(item, `<strong>${escape(editionLabel(item))}</strong>`)}<span>${escape([item.date, quantity(list(item.tracks).length, "track"), list(item.tracks).length ? `${list(item.tracks).filter(t => list(t.performers).some(p => typeOf(p) === "person")).length} with named players` : ""].filter(Boolean).join(" · "))}</span></div>`,
+              )
+              .join("")}</div></details>`
+          : ""
+      }${otherRecordings}${artwork?.credit || artworkSource ? `<p class="mf-art-credit">${artwork?.credit ? escape(artwork.credit) + " " : ""}${artworkSource}</p>` : ""}${edition ? evidenceButton(edition.evidence, "Release sources") : ""}`;
+    }
+    function recordingPanel() {
+      const item = index.track(state.id);
+      const related = index.song(state.id);
+      const trackPlayers = list(item.performers);
+      const playerIds = new Set(trackPlayers.map(idOf));
+      let releaseContext;
+      let albumOnlyPlayers = [];
+      if (!item.personnelComplete) {
+        for (const release of list(item.releases)) {
+          if (item.representativeAlbum && index.familyOf(idOf(release)) !== item.representativeAlbum.id) continue;
+          const album = index.album(idOf(release));
+          const additional = index.albumPersonnel?.(item, album) ?? list(album?.releasePerformers).filter(p => !playerIds.has(idOf(p)));
+          if (additional.length) {
+            releaseContext = album;
+            albumOnlyPlayers = additional;
+            break;
+          }
+        }
+      }
+      const albumDetails = releaseContext && trackPlayers.length
+        ? `<details class="mf-album-personnel"><summary>Also credited on the album</summary><p class="mf-note">These credits apply to ${pivot(releaseContext)}. Their roles on this track are unconfirmed.</p><div class="mf-person-list">${credits(albumOnlyPlayers)}</div></details>` : "";
+      const editions = recordingAlbums(item);
+      const compilationRows = list(item.compilationAppearances).map(release => ({recording:item,release,evidence:release.evidence}));
+      const personnel = releaseContext && !trackPlayers.length
+        ? `<h3>Album personnel</h3><div class="mf-person-list">${credits(releaseContext.releasePerformers)}</div><p class="mf-note">Credited on ${pivot(releaseContext)}. Individual track personnel have not been documented.</p>`
+        : `<h3>${item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" : "The players"}</h3><div class="mf-person-list">${credits(trackPlayers)}</div>${albumDetails}`;
+      return `${filters(false)}${versionsLink(item)}${related?.possibleCompositionId ? `<p class="mf-note">A possible connection uses this title and source-backed artist context. This recording has no linked composition; its identity is unconfirmed.</p>` : ""}${recordingVersions(item)}${sectionHeading("The recording", [versionArtists(item), dateLabel(item)].filter(Boolean).join(" · "))}<div class="mf-recording-details"><section><h3>The composition</h3>${
+        list(item.works).length
+          ? list(item.works)
+              .map((work) =>
+                pivot(
+                  work,
+                  `<span aria-hidden="true">♮</span><strong>${escape(nameOf(work))}</strong><span>${work.matchStatus === "inferred" ? "Probable composition match · " : ""}Hear other versions ↗</span>`,
+                  "mf-work-card",
+                ),
+              )
+              .join("")
+          : empty(
+              "Composition not linked",
+              "This recording has no documented composition link in the archive.",
+            )
+      }<h3>Written by</h3><div class="mf-person-list">${writingCredits(item)}</div></section><section>${personnel}${item.attributes?.performer_credit_caveat ? `<p class="mf-note">${escape(item.attributes.performer_credit_caveat)}</p>` : ""}</section></div>${list(item.producers).length ? `<section class="mf-recording-producers"><h3>Produced by</h3>${credits(item.producers)}</section>` : ""}${sectionHeading("Releases with this recording", "")}<div class="mf-album-grid">${editions.map(album => card(album)).join("") || (compilationRows.length ? "" : empty("No release linked", "A release connection has not been documented."))}</div>${compilationAppearances({compilationAppearances:compilationRows}, [item])}${evidenceButton([...list(item.dateEvidence), ...[...list(item.performers), ...list(item.writers), ...list(item.producers)].flatMap(p => list(p.evidence))], "Recording sources")}`;
+    }
+    function comparePanel(interpretations) {
+      if (!state.compare || state.compare === "none") return "";
+      const a = interpretations.find((item) => idOf(item) === state.compare);
+      const b = state.compareTo
+        ? interpretations.find((item) => idOf(item) === state.compareTo)
+        : null;
+      if (!a?.entity) return "";
+      if (!b?.entity)
+        return `<aside class="mf-comparison"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>${escape(nameOf(a))}</h3><p>First version selected. Choose “Compare lineup” on another version to see the players they share and the players who change.</p></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></aside>`;
+      const idsA = new Set(list(a.performers).map(idOf));
+      const idsB = new Set(list(b.performers).map(idOf));
+      const shared = list(a.performers).filter((person) =>
+        idsB.has(idOf(person)),
+      );
+      const onlyA = list(a.performers).filter(
+        (person) => !idsB.has(idOf(person)),
+      );
+      const onlyB = list(b.performers).filter(
+        (person) => !idsA.has(idOf(person)),
+      );
+      const title = (value) =>
+        `${albumWithArtist(representativeRelease(value) || value)}${year(value.date) ? ` · ${year(value.date)} ${value.dateBasis === "session" ? "session" : "release"}` : ""}`;
+      return `<aside class="mf-comparison"><div class="mf-comparison-heading"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>Same music. Who changes?</h3></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></div><div class="mf-shared"><h4>Shared players <span>${shared.length}</span></h4>${credits(shared, "No shared players in the documented credits")}</div><div class="mf-comparison-columns"><div><h4>${escape(title(a))}</h4><p class="mf-comparison-date">${escape(dateLabel(a))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyA, "All documented players are shared")}</div><div><h4>${escape(title(b))}</h4><p class="mf-comparison-date">${escape(dateLabel(b))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyB, "All documented players are shared")}</div></div><p class="mf-note">${a.personnelComplete && b.personnelComplete ? "Compared from the documented performer credits for these two recordings." : "Personnel credits are incomplete; missing names do not establish that a musician was absent."}</p></aside>`;
+    }
+    function compilationAppearances(song, versions) {
+      const included = new Set(versions.map(t => t.id));
+      const rows = list(song.compilationAppearances).filter(row => included.has(row.recording.id));
+      if (!rows.length) return "";
+      return `<details class="mf-appearances"><summary>Compilation appearances · ${rows.length}</summary><p>These releases include a recording listed above.</p>${rows.map(row => `<div>${pivot(row.release)} <small>${escape([year(row.release.date), versionArtists(row.recording)].filter(Boolean).join(" · "))}</small>${evidenceButton(row.evidence)}</div>`).join("")}</details>`;
+    }
+    function contextualVersions(song) {
+      const rows = list(song.relatedRecordings).filter(item => state.scope !== "band" || !state.bandId ||
+        [...list(item.bands), ...list(item.releaseArtists)].some(artist => idOf(artist) === state.bandId))
+        .filter(matchesRole).filter(matchesPeriod);
+      if (!rows.length) return "";
+      return `<section class="mf-contextual-versions"><h2>Possible related recordings · ${rows.length}</h2><p class="mf-note">These recordings have the same title and source-backed artist context, with one plausible linked composition family. They have no composition link and are excluded from the linked version count. Performance identity remains unconfirmed.</p>${rows.map(item => `<article class="mf-version"><div>${pivot(item, `<strong>${escape(nameOf(item))}</strong> ↗`)}${item.alternativeEditionOf ? `<p class="mf-probable">Possible alternate edition identity · ${pivot(get(item.alternativeEditionOf), "Compare linked recording")}. Matching release family, track position and length do not prove the same recording.</p>` : `<p class="mf-probable">Possible version · composition not linked</p>`}<p>${escape([versionArtists(item), dateLabel(item)].filter(Boolean).join(" · "))}</p><div>${list(item.albums).map(album => pivot(album)).join(" · ")}</div>${exactPlayback(item)}${evidenceButton(item.contextEvidence, "Context sources")}</div></article>`).join("")}</section>`;
+    }
+    function timelineCover(item) {
+      const album = representativeRelease(item);
+      return album ? pivot(album, sleeve(album, "mf-timeline-sleeve"), "mf-version-cover",
+        `aria-label="Open album ${escape(albumWithArtist(album))}"`) : "";
+    }
+    function compositionPanel() {
+      const song = index.song(state.id, context());
+      if (!state.bandId) {
+        const bands = unique(
+          list(song.allInterpretations || song.interpretations).flatMap((item) => list(item.bands)),
+        );
+        if (bands.some(b => idOf(b) === window.ListeningAtlas?.band)) state.bandId = window.ListeningAtlas.band;
+        else if (bands.length === 1) state.bandId = idOf(bands[0]);
+      }
+      const interpretations = list(song.interpretations)
+        .filter(matchesRole)
+        .filter(matchesPeriod);
+      if (!state.compare && interpretations.length === 2) {
+        state.compare = idOf(interpretations[0]);
+        state.compareTo = idOf(interpretations[1]);
+      }
+      const total = song.totalVersionCount ?? list(song.interpretations).length;
+      const scope = interpretations.length < total ? `<p class="mf-note">Showing ${interpretations.length} of ${total} linked recordings in this view. ${versionsLink(song.entity)}</p>` : `<p class="mf-note">All ${total} linked recordings in this archive. Repeated edition placements count once.</p>`;
+      return `${filters(false)}${scope}${sectionHeading("The life of a song", "Versions run from earliest documented session to latest. Where session dates are unknown, release dates are labeled.", interpretations.length)}${list(song.allInterpretations || song.interpretations).some((item) => item.workMatch?.matchStatus === "inferred") ? `<p class="mf-note mf-inference-note">Includes probable composition matches, labeled beside their recordings. Source-scoped composition identities remain separate.</p>` : ""}${list(song.writers).length ? `<div class="mf-composition-writers"><span class="mf-credit-label">Written by</span>${credits(song.writers)}</div>` : ""}${comparePanel(interpretations)}<div class="mf-versions" data-composition-id="${escape(state.id)}">${interpretations.map((item, i) => `<div class="mf-version"><div class="mf-version-year">${timelineCover(item)}<strong>${year(item.date) || "?"}</strong><span>${item.dateBasis === "session" ? "SESSION" : item.dateBasis === "release" ? "RELEASE" : "UNDATED"}</span></div>${songRow(item, i, true)}</div>`).join("") || empty("No versions in this view", "Choose all artists or clear the credit filter to widen the map.")}</div>${compilationAppearances(song, interpretations)}${contextualVersions(song)}`;
+    }
+    function pairPanel() {
+      if (
+        !state.pairId ||
+        typeOf(get(state.id)) !== "person" ||
+        typeOf(get(state.pairId)) !== "person"
+      )
+        return "";
+      const pair = index.pair(state.id, state.pairId, context());
+      const ownRole = (item) => {
+        if (state.role === "all") return true;
+        const people =
+          state.role === "performer"
+            ? item.performers
+            : state.role === "producer"
+              ? item.producers
+              : item.writers;
+        return list(people).some(
+          (person) =>
+            idOf(person) === state.id &&
+            (state.role !== "composer" ||
+              list(person.roles).includes("composer")),
+        );
+      };
+      const recordings = list(pair.timeline)
+        .filter(matchesPeriod)
+        .filter(ownRole);
+      const creditRole = (rows) => state.role === "all" || list(rows).some(r =>
+        r.subject === state.id && (state.role === "performer" ?
+          ["performer", "instrument", "vocal", "conductor", "performing_orchestra", "orchestra"].includes(r.predicate) :
+          state.role === "writer" ? ["composer", "writer", "lyricist"].includes(r.predicate) :
+            state.role === "producer" ? /(^|_)producer$|^production$/.test(r.predicate) : r.predicate === state.role));
+      const releases = list(pair.sharedReleases).filter(matchesPeriod).filter(item => creditRole(item.credits));
+      const production = list(pair.productionCredits).filter(item => matchesPeriod(item.target) && creditRole(item.credits));
+      const albums = unique(recordings.map(representativeRelease).filter(a => a && !["compilation","playlist","bootleg","broadcast"].includes(index.releaseType?.(a))));
+      const shelf = albums.length ? `<h4>Releases with shared tracks · ${albums.length}</h4><div class="mf-album-grid la-pair-shelf">${albums.map(a => card(a, [billing(a),year(a.date)].filter(Boolean).join(" · "))).join("")}</div>` : "";
+      const row = (item) =>
+        `<div class="mf-pair-event"><span class="mf-pair-date">${escape(year(item.date) || "Undated")}</span><div>${pivot(item, `<strong>${escape(nameOf(item))}</strong><span aria-hidden="true">↗</span>`, "mf-track-title")}<small>${escape(dateLabel(item))}</small><div>${representativeRelease(item) ? pivot(representativeRelease(item)) : ""}</div></div>${window.AtlasListening?.listen(item) || exactPlayback(item)}</div>`;
+      const releaseRow = item => `<div class="mf-pair-event"><span class="mf-pair-date">${escape(year(item.date) || "Undated")}</span><div>${pivot(item, `<strong>${escape(nameOf(item))}</strong>`, "mf-track-title")}<small>${item.date ? "Release date" : "Release date not documented"} · ${typeOf(item) === "release" ? "Edition credit" : "Release group credit"} · ${escape(item.releaseLabel || "Release")}</small><div class="mf-track-meta">${list(item.credits).map(r => `${escape(nameOf(get(r.subject)))}: ${escape([r.predicate.replaceAll("_", " "), r.detail?.disc && r.detail.scope].filter(Boolean).join(" · "))}`).join(" · ")}</div></div></div>`;
+      return `<section class="mf-pair"><div class="mf-comparison-heading"><div><span class="mf-kicker">SHARED MUSIC</span><h3>${pivot(get(state.id))} &amp; ${pivot(get(state.pairId))}</h3></div><button class="mf-close" type="button" data-mf-action="clear-pair" aria-label="Close shared timeline">×</button></div>
+        ${shelf}<h4>Shared recordings · ${recordings.length}</h4><p class="mf-note">${state.role === "all" ? "Documented performer credits for both musicians." : `${escape(nameOf(get(state.id)))}’s ${escape(state.role === "writer" ? "writing" : state.role)} credits among their shared recordings.`}</p><div class="mf-pair-timeline">${recordings.slice(0, 20).map(row).join("") || empty("No shared recordings in this view", "Shared release or production credits are listed separately below.")}${recordings.length > 20 ? `<details class="mf-pair-more"><summary>Show ${quantity(recordings.length - 20, "more shared recording")}</summary>${recordings.slice(20).map(row).join("")}</details>` : ""}</div>
+        ${releases.length ? `<h4>Shared release credits · ${releases.length}</h4><p class="mf-note">Both artists are credited on this exact release or release group. These credits do not establish that they performed on the same track.</p><div class="mf-pair-timeline">${releases.map(releaseRow).join("")}</div>` : ""}
+        ${production.length ? `<h4>Production connections · ${production.length}</h4><div class="mf-production-connections">${production.map(item => `<p>${escape(nameOf(get(item.production.subject)))} · ${escape([item.production.predicate.replaceAll("_", " "), item.production.detail?.disc && item.production.detail.scope].filter(Boolean).join(" · "))} → ${pivot(item.artist)}${item.scope === "artist_relation" ? " · documentary artist relation; recording or release not specified" : ` · ${pivot(item.target)} (${item.scope === "recording" ? "recording credit" : "release credit"})`}</p>`).join("")}<p class="mf-note">Production credits do not establish a shared performance.</p></div>` : ""}</section>`;
+    }
+
+    function clearStage() {
+      if (stageContainer) {
+        stageContainer.replaceChildren();
+        stageContainer.hidden = true;
+      }
+      window.MusicPlayback?.syncComposition?.();
+    }
+    function render({ restoreScroll, focusHeading = false } = {}) {
+      if (destroyed) return;
+      const entity = get(state.id);
+      if (!entity) {
+        root.innerHTML = `${navigation()}${empty("This connection is unavailable", "Return to Discover and choose another path into the music.")}`;
+        clearStage();
+        return;
+      }
+      // Home aliases and deep links should offer the same scope as in-map visits.
+      if (window.ListeningAtlas?.members?.some(member => member.id === state.id))
+        state.bandId = window.ListeningAtlas.band;
+      focusModel = currentModel();
+      if (!focusModel) {
+        root.innerHTML = `<a class="mf-link" href="#opportunities">Back to the Atlas</a>${empty("This connection is unavailable", "Choose a musician, album or song from Discover.")}`;
+        clearStage();
+        return;
+      }
+      if (!state.bandId && entity.type === "ensemble") state.bandId = entity.id;
+      topControls = "";
+      const panel = ["release", "release_group"].includes(entity.type)
+        ? albumPanel()
+        : entity.type === "recording"
+          ? recordingPanel()
+          : entity.type === "composition"
+            ? compositionPanel()
+            : window.MusicFocusArtist?.render
+              ? window.MusicFocusArtist.render({
+                  state,
+                  model: focusModel,
+                  index,
+                  helpers: {
+                    pivot,
+                    card,
+                    filters,
+                    pairPanel,
+                    sectionHeading,
+                    empty,
+                    escape,
+                    year,
+                    songRow,
+                    versionsLink,
+                    dateLabel,
+                    evidenceButton,
+                    credits,
+                    sleeve,
+                    matchesRole,
+                    matchesPeriod,
+                    hasExactPlayback,
+                    exactPlayback,
+                    list,
+                    unique,
+                    nameOf,
+                    idOf,
+                    typeOf,
+                    more: (total) =>
+                      total > state.limit
+                        ? `<button type="button" class="mf-load-more" data-mf-action="more">Show more ${escape(state.lens)} <span>${total - state.limit} remaining</span></button>`
+                        : "",
+                  },
+                })
+              : empty(
+                  "Artist view unavailable",
+                  "Reload to open the artist explorer.",
+                );
+      const listening = window.AtlasListening;
+      const release = ["release", "release_group"].includes(entity.type);
+      const member = state.viaMember ||
+        [...trail].reverse().find(step => window.ListeningAtlas?.members?.some(m => m.id === step.state.id))?.state.id;
+      const map = stage(focusModel);
+      const restored = history.state?.musicFocus?.state?.id === state.id ? history.state.musicFocus.expanded : null;
+      const isOpen = restored?.map || stageContainer?.querySelector?.(".la-map-toggle[open]")?.dataset.for === state.id;
+      const head = navigation() + (!listening ? topControls + map :
+        release ? albumIntro(index.album(state.id)) + `<div class="la-album-nav"><details class="la-map-toggle" data-for="${escape(state.id)}"${isOpen ? " open" : ""}><summary>Explore the album map</summary>${map}</details>
+        <details class="la-filter-toggle"${state.role !== "all" || state.personId || state.era !== "all" || stageContainer?.querySelector?.(".la-filter-toggle[open]") ? " open" : ""}>
+        <summary>Filter tracks</summary>${topControls}</details></div>` :
+        listening.starters(focusModel, state) + topControls + map);
+      let discovery = "";
+      if (listening && entity.type === "recording") discovery = listening.panel(index.track(state.id), member);
+      if (listening && entity.type === "composition") discovery = listening.comparison(
+        list(index.song(state.id, context()).interpretations).filter(matchesRole).filter(matchesPeriod));
+      if (stageContainer) {
+        stageContainer.innerHTML = head;
+        stageContainer.hidden = false;
+      }
+      root.innerHTML = `${stageContainer ? "" : head}<section class="mf-content" aria-label="Explore ${escape(entity.name)}">${discovery}${panel}</section>`;
+      const extraCredits = root.querySelector?.(".mf-album-personnel");
+      if (extraCredits) extraCredits.open = true;
+      if (restored?.row && release) {
+        const row = Array.from(root.querySelectorAll?.("[data-track]") || []).find(r => r.dataset.track === restored.row);
+        if (row) row.querySelector(".la-reveal").open = true;
+      }
+      if (restored?.credits && root.querySelector(".la-credits")) root.querySelector(".la-credits").open = true;
+      window.MusicPlayback?.syncComposition?.();
+      window.AtlasListening?.refresh();
+      if (focusHeading) {
+        const heading = (stageContainer && !stageContainer.hidden ? stageContainer : root).querySelector("h1");
+        heading?.focus({ preventScroll: true });
+      }
+      if (restoreScroll !== undefined)
+        requestAnimationFrame(() => {
+          if (!destroyed) window.scrollTo(0, restoreScroll);
+        });
+    }
+    function saveCurrent() {
+      const snapshot = {
+        state: { ...state },
+        trail: [...trail],
+        scroll: window.scrollY,
+        expanded: {
+          map: Boolean(stageContainer?.querySelector?.(".la-map-toggle[open]")),
+          credits: Boolean(root.querySelector(".la-credits[open]")),
+          row: root.querySelector(".la-reveal[open]")?.closest("[data-track]")?.dataset.track,
+        },
+      };
+      const key = parseHash()
+        ? href(parseHash().id, parseHash())
+        : location.hash;
+      navigationCache.set(key, snapshot);
+      history.replaceState({ ...history.state, musicFocus: snapshot }, "");
+      return snapshot;
+    }
+    function open(id, settings = {}) {
+      if (!get(id)) return;
+      const current = saveCurrent();
+      const next = normalState(id, {
+        bandId: state.bandId,
+        ...settings,
+      });
+      if (id !== state.id && !settings.replace)
+        trail = [
+          ...trail,
+          { state: current.state, scroll: current.scroll },
+        ].slice(-12);
+      state = next;
+      const snapshot = {
+        state: { ...state },
+        trail: [...trail],
+        scroll:
+          settings.scroll ??
+          (stageContainer?.parentElement || root).getBoundingClientRect().top + window.scrollY - 24,
+      };
+      navigationCache.set(href(id, state), snapshot);
+      history[settings.replace ? "replaceState" : "pushState"](
+        { ...history.state, musicFocus: snapshot },
+        "",
+        href(id, state),
+      );
+      render({
+        restoreScroll: Math.max(0, snapshot.scroll),
+        focusHeading: true,
+      });
+      options.onNavigate?.(id, { ...state });
+    }
+    function update(settings) {
+      saveCurrent();
+      const changesSet = [
+        "lens",
+        "role",
+        "scope",
+        "bandId",
+        "personId",
+        "era",
+        "releaseType",
+        "audio",
+        "groupBy",
+      ].some((key) => key in settings);
+      state = normalState(state.id, {
+        ...state,
+        ...(changesSet ? { mapLeft: 0, mapRight: 0 } : {}),
+        ...settings,
+      });
+      history.pushState(
+        {
+          ...history.state,
+          musicFocus: {
+            state: { ...state },
+            trail: [...trail],
+            scroll: window.scrollY,
+          },
+        },
+        "",
+        href(state.id, state),
+      );
+      const active = document.activeElement;
+      const key = active?.dataset?.mfFilter;
+      const mapKey = active?.dataset?.mfMapSide;
+      render();
+      if (mapKey)
+        (stageContainer || root)
+          .querySelector(`[data-mf-map-side="${mapKey}"]:not([disabled])`)
+          ?.focus({ preventScroll: true });
+      if (key)
+        (stageContainer?.querySelector(`[data-mf-filter="${key}"]`) || root.querySelector(`[data-mf-filter="${key}"]`))
+          ?.focus({ preventScroll: true });
+      options.onNavigate?.(state.id, { ...state });
+    }
+    function sync() {
+      if (destroyed) return;
+      const parsed = parseHash();
+      if (!parsed) {
+        if (location.hash === "#dna") {
+          state = normalState(options.startingArtist?.() || options.initialId);
+          trail = [];
+          render({ restoreScroll: 0 });
+        }
+        return;
+      }
+      const key = href(parsed.id, parsed);
+      const entry = history.state?.musicFocus;
+      const saved =
+        entry?.state?.id === parsed.id && href(parsed.id, entry.state) === key
+          ? entry
+          : navigationCache.get(key);
+      const sameFocus = state.id === parsed.id;
+      state =
+        saved?.state?.id === parsed.id
+          ? normalState(parsed.id, saved.state)
+          : parsed;
+      trail = saved ? list(saved.trail) : sameFocus ? trail : [];
+      render({ restoreScroll: saved?.scroll });
+    }
+    function back() {
+      if (!trail.length && !history.state?.atlasEntry) {
+        location.hash = "opportunities";
+        return;
+      }
+      history.back();
+    }
+    function handleClick(event) {
+      const button = event.target.closest("button");
+      if (!button || (!root.contains(button) && !stageContainer?.contains(button))) return;
+      if (button.dataset.mfVersions) {
+        open(button.dataset.mfVersions, { scope: "all", bandId: state.bandId, role: "all", personId: "", era: "all" });
+      } else if (button.dataset.mfOpen) {
+        const id = button.dataset.mfOpen;
+        const target = get(id);
+        const bandId = target?.type === "ensemble" ? id : state.bandId;
+        const source = get(state.id);
+        const isArtistToAlbum =
+          source?.type === "person" &&
+          ["release", "release_group"].includes(target?.type);
+        const sameAlbum =
+          ["release", "release_group"].includes(source?.type) &&
+          ["release", "release_group"].includes(target?.type) &&
+          index.familyOf(source.id) === index.familyOf(target.id);
+        open(id, {
+          bandId,
+          viaMember: button.closest?.("[data-suggestion]")?.dataset.member || "",
+          ...(isArtistToAlbum && state.role !== "all"
+            ? { role: state.role, personId: source.id }
+            : {}),
+          ...(sameAlbum
+            ? {
+                personId: state.personId,
+                role: state.role,
+                scope: state.scope,
+                era: state.era,
+              }
+            : {}),
+        });
+      } else if (button.dataset.mfMapSide) {
+        update({
+          [button.dataset.mfMapSide]: Number(button.dataset.mfMapPage),
+        });
+      } else if (button.dataset.mfLens)
+        update({ lens: button.dataset.mfLens, limit: 24, pairId: "" });
+      else if (button.dataset.mfScope)
+        update({ scope: button.dataset.mfScope });
+      else if (button.dataset.mfPair) {
+        update({ pairId: button.dataset.mfPair });
+        root
+          .querySelector(".mf-pair")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      } else if (button.dataset.mfCompare) {
+        const id = button.dataset.mfCompare;
+        update(
+          !state.compare || state.compare === "none" || state.compareTo
+            ? { compare: id, compareTo: "" }
+            : state.compare === id
+              ? { compare: "", compareTo: "" }
+              : { compareTo: id },
+        );
+        root
+          .querySelector(".mf-comparison")
+          ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else if (button.dataset.mfTrail !== undefined) {
+        const step = trail[Number(button.dataset.mfTrail)];
+        if (step) {
+          trail = trail.slice(0, Number(button.dataset.mfTrail));
+          open(step.state.id, {
+            ...step.state,
+            replace: true,
+            scroll: step.scroll,
+          });
+        }
+      } else if (button.dataset.mfEvidence) {
+        options.onEvidence?.(JSON.parse(button.dataset.mfEvidence));
+      } else {
+        switch (button.dataset.mfAction) {
+          case "versions": {
+            const versions = root.querySelector(".mf-versions");
+            versions?.scrollIntoView({ behavior: "smooth", block: "start" });
+            versions
+              ?.querySelector(".mf-track-title")
+              ?.focus({ preventScroll: true });
+            break;
+          }
+          case "results": {
+            const content = root.querySelector(".mf-content");
+            content?.scrollIntoView({ behavior: "smooth", block: "start" });
+            content?.querySelector("h2")?.setAttribute("tabindex", "-1");
+            content?.querySelector("h2")?.focus({ preventScroll: true });
+            break;
+          }
+          case "back":
+            back();
+            break;
+          case "clear":
+            update({
+              audio: "",
+              role: "all",
+              personId: "",
+              query: "",
+              era: "all",
+              releaseType: "album",
+            });
+            break;
+          case "all-tracks":
+            update({ role: "all", scope: "all", personId: "", era: "all" });
+            break;
+          case "clear-person":
+            update({ personId: "" });
+            break;
+          case "clear-compare":
+            update({ compare: "none", compareTo: "" });
+            break;
+          case "clear-pair":
+            update({ pairId: "" });
+            break;
+          case "more":
+            update({ limit: state.limit + 24 });
+            break;
+        }
+      }
+    }
+    function handleChange(event) {
+      if (event.target.dataset.mfFilter === "pairId" && event.target.value) {
+        update({pairId: event.target.value});
+        root.querySelector(".mf-pair")?.scrollIntoView({block:"start",behavior:"smooth"});
+      } else if (event.target.dataset.mfFilter)
+        update({
+          [event.target.dataset.mfFilter]: event.target.value,
+          limit: 24,
+        });
+    }
+    stageContainer?.addEventListener("click", handleClick);
+    stageContainer?.addEventListener("change", handleChange);
+    root.addEventListener("click", handleClick);
+    root.addEventListener("change", handleChange);
+    window.addEventListener("popstate", sync);
+    if (
+      history.state?.musicFocus?.state?.id === state.id &&
+      href(state.id, history.state.musicFocus.state) === href(state.id, state)
+    )
+      state = normalState(state.id, history.state.musicFocus.state);
+    render({ restoreScroll: history.state?.musicFocus?.scroll });
+    saveCurrent();
+    return {
+      open,
+      back,
+      sync,
+      getState: () => ({ ...state }),
+      destroy() {
+        destroyed = true;
+        stageContainer?.removeEventListener("click", handleClick);
+        stageContainer?.removeEventListener("change", handleChange);
+        root.innerHTML = "";
+        clearStage();
+        root.removeEventListener("click", handleClick);
+        root.removeEventListener("change", handleChange);
+        window.removeEventListener("popstate", sync);
+        root.classList.remove("music-focus");
+      },
+    };
+  }
+  window.MusicFocus = { mount, href };
+})();

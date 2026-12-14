@@ -1,0 +1,1285 @@
+/* Read-only Musical DNA projections. No name-based identity or membership inference. */
+(function (root) {
+  "use strict";
+  function createFocusIndex(archive) {
+    const entities = new Map((archive.entities || []).map((e) => [
+      e.id, e.attributes?.display_name_en ? { ...e, name: e.attributes.display_name_en } : e,
+    ]));
+    const sourceEvidence = new Map(
+      (archive.evidence || []).map((e) => [e.id, e]),
+    );
+    const blockedStatuses = new Set(["rejected", "candidate", "unresolved", "suspected", "pending", "unknown", "disputed", "conflicting"]);
+    const decisions = r => [r.detail?.identity_status, r.detail?.match_status, r.detail?.status,
+      ...(r.evidence || []).map(id => sourceEvidence.get(id)?.status)];
+    const identityKey = r => JSON.stringify([r.predicate, ...(r.predicate === "same_composition_as"
+      ? [r.subject, r.object].sort() : [r.subject, r.object])]);
+    const identityRelation = r => ["same_composition_as", "performance_of"].includes(r.predicate);
+    // Fresh Sound FSNT-107 credits The Bad Plus. MusicBrainz also lists
+    // Ethan Iverson Trio on this CD. Keep the source assertion
+    // in the archive, out of the explorer's release and career projections.
+    const assertions = (archive.relations || []).filter(r => !(
+      r.predicate === "primary_artist" &&
+      r.object === "mb:ddd76ffa-c710-4e77-9ec7-f31761da14b0" &&
+      r.subject === "mb:8527ff1e-8452-4836-a252-2cbf42a3803d"
+    ));
+    const rejectedPairs = new Set(assertions.filter(r => identityRelation(r) && decisions(r).some(s => ["rejected", "disputed", "conflicting"].includes(s))).map(identityKey));
+    const relations = assertions.filter(r => !identityRelation(r) || (
+      !rejectedPairs.has(identityKey(r)) && !decisions(r).some(s => blockedStatuses.has(s))));
+    const outgoing = new Map(),
+      incoming = new Map();
+    const add = (map, key, value) => {
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(value);
+    };
+    for (const r of relations) {
+      add(outgoing, r.subject, r);
+      add(incoming, r.object, r);
+    }
+    const get = (id) => entities.get(id) || null;
+    const out = (id, p) =>
+      (outgoing.get(id) || []).filter((r) => !p || r.predicate === p);
+    const inc = (id, p) =>
+      (incoming.get(id) || []).filter((r) => !p || r.predicate === p);
+    const unique = (values) => [...new Set(values.filter(Boolean))];
+    const cards = (ids) => unique(ids).map(get).filter(Boolean);
+    const alpha = (a, b) =>
+      (a.name || "").localeCompare(b.name || "") || a.id.localeCompare(b.id);
+    const evidence = (rows) => unique(rows.flatMap((r) => r.evidence || []));
+    const performerRoles = new Set([
+      "performer",
+      "vocal",
+      "instrument",
+      "conductor",
+      "performing_orchestra",
+      "orchestra",
+    ]);
+    const writerRoles = new Set(["composer", "writer", "lyricist"]);
+    const producerRoles = new Set(["producer", "executive_producer"]);
+    const artistRoles = new Set([
+      "primary_artist",
+      "featured_artist",
+      "credited_guest",
+      "artist",
+    ]);
+    const isArtist = (id) => ["person", "ensemble"].includes(get(id)?.type);
+    // Third-party playlist observations are never musical pivots.
+    const documentedStatuses = new Set([
+      "source_reported",
+      "corroborated",
+      "agent_source_review",
+    ]);
+    const sourced = (r) =>
+      (r.evidence || []).some((id) =>
+        documentedStatuses.has(sourceEvidence.get(id)?.status),
+      );
+    const relationMatchStatus = (r) => {
+      const declared = r.detail?.identity_status || r.detail?.match_status || r.detail?.status;
+      if (["probable", "inferred"].includes(declared)) return "inferred";
+      const statuses = (r.evidence || []).map(id => sourceEvidence.get(id)?.status);
+      if (statuses.some(status => documentedStatuses.has(status) || status === "identifier_supported")) return "documented";
+      return statuses.includes("inferred") ? "inferred" : "unknown";
+    };
+    const matchRank = { documented: 0, unknown: 1, inferred: 2 };
+    const weakerMatch = (a, b) => matchRank[a] >= matchRank[b] ? a : b;
+    function usableWorkEdge(r) {
+      const statuses = (r.evidence || []).map(id => sourceEvidence.get(id)?.status);
+      return statuses.some(s => documentedStatuses.has(s) || s === "inferred" || s === "identifier_supported");
+    }
+    // Source-scoped work identities stay intact. Only explicit edges connect them;
+    // the strongest available path wins, even when a weaker cycle was visited first.
+    function compositionGroup(seeds) {
+      const paths = new Map();
+      const queue = seeds.map(id => ({ id, status: "documented", evidence: [], relations: [] }));
+      while (queue.length) {
+        const path = queue.shift();
+        if (get(path.id)?.type !== "composition") continue;
+        const previous = paths.get(path.id);
+        if (previous && matchRank[previous.status] <= matchRank[path.status]) continue;
+        paths.set(path.id, path);
+        for (const r of [...out(path.id, "same_composition_as"), ...inc(path.id, "same_composition_as")]) {
+          if (!usableWorkEdge(r)) continue;
+          const next = r.subject === path.id ? r.object : r.subject;
+          if (get(next)?.type !== "composition") continue;
+          queue.push({ id: next, status: weakerMatch(path.status, relationMatchStatus(r)),
+            evidence: unique([...path.evidence, ...(r.evidence || [])]), relations: [...path.relations, r] });
+        }
+      }
+      return paths;
+    }
+    const subjectIds = new Set(archive.subjects || []);
+    const curatorIds = new Set([
+      ...subjectIds,
+      ...relations
+        .filter(
+          (r) =>
+            r.predicate === "member_of" &&
+            subjectIds.has(r.object) &&
+            get(r.object)?.type === "ensemble" &&
+            sourced(r),
+        )
+        .map((r) => r.subject),
+    ]);
+    function playlistRelease(e) {
+      if (!e) return false;
+      const members = ["release", "release_group"].includes(e.type)
+        ? cards(releaseIds(e.id))
+        : [e];
+      return members.some(
+        (item) =>
+          item.type === "playlist" ||
+          item.attributes?.is_playlist === true ||
+          String(item.attributes?.primary_type || "").toLowerCase() ===
+            "playlist" ||
+          (item.attributes?.secondary_types || []).some(
+            (type) => type.toLowerCase() === "playlist",
+          ),
+      );
+    }
+    function allowed(e) {
+      if (!e) return false;
+      if (!playlistRelease(e)) return true;
+      const members = ["release", "release_group"].includes(e.type)
+        ? cards(releaseIds(e.id))
+        : [e];
+      return (
+        !members.some((item) => item.attributes?.artist_curated === false) &&
+        members.some(
+          (item) =>
+            out(item.id, "curated_by").some(
+              (r) =>
+                isArtist(r.object) && curatorIds.has(r.object) && sourced(r),
+            ) ||
+            inc(item.id).some(
+              (r) =>
+                ["curator", "curates"].includes(r.predicate) &&
+                isArtist(r.subject) &&
+                curatorIds.has(r.subject) &&
+                sourced(r),
+            ),
+        )
+      );
+    }
+    const familyOf = (id) =>
+      out(id, "edition_of").find((r) => get(r.object)?.type === "release_group")
+        ?.object || id;
+    const familyIds = unique(
+      [...entities.values()]
+        .filter((e) => ["release", "release_group"].includes(e.type))
+        .map((e) => familyOf(e.id)),
+    );
+    const editionIds = new Map();
+    for (const e of entities.values())
+      if (e.type === "release") add(editionIds, familyOf(e.id), e.id);
+    const releaseIds = (id) =>
+      unique([id, ...(editionIds.get(familyOf(id)) || []), familyOf(id)]);
+    const releaseTypes = [
+      { value: "album", label: "Albums" },
+      { value: "live_album", label: "Live albums" },
+      { value: "ep", label: "EPs" },
+      { value: "single", label: "Singles" },
+      { value: "compilation", label: "Compilations / various artists" },
+      { value: "playlist", label: "Playlists" },
+      { value: "bootleg", label: "Bootleg recordings" },
+      { value: "broadcast", label: "Broadcasts" },
+      { value: "unknown", label: "Unclassified releases" },
+      { value: "all", label: "All release types" },
+    ];
+    const releaseLabels = {
+      album: "Album",
+      live_album: "Live album",
+      ep: "EP",
+      single: "Single",
+      compilation: "Compilation / various artists",
+      playlist: "Playlist",
+      bootleg: "Bootleg recording",
+      broadcast: "Broadcast",
+      unknown: "Release type unknown",
+    };
+    const releaseEntity = (value) =>
+      typeof value === "string" ? get(value) : value?.entity || value;
+    function releaseType(value) {
+      const e = releaseEntity(value);
+      if (!e) return "unknown";
+      if (playlistRelease(e)) return "playlist";
+      if (!["release", "release_group"].includes(e.type)) return "unknown";
+      const family = get(familyOf(e.id)) || e;
+      const members = cards(releaseIds(e.id));
+      // Type is source metadata, never guessed from a title, medium or track count.
+      const typeSources = [family, e, ...members];
+      const primary = unique(
+        typeSources.map((r) => r.attributes?.primary_type),
+      ).map((t) => t.toLowerCase());
+      if (!primary.length) {
+        const formats = typeSources.flatMap((r) =>
+          (r.evidence || [])
+            .map((key) => sourceEvidence.get(key))
+            .filter((source) => source?.status && source.status !== "inferred")
+            .map((source) => source.original_value?.format),
+        );
+        if (formats.includes("Digital Album")) primary.push("album");
+      }
+      const secondary = unique(
+        typeSources.flatMap((r) => r.attributes?.secondary_types || []),
+      ).map((t) => t.toLowerCase());
+      const billing = members.flatMap((r) => inc(r.id, "primary_artist"));
+      const various = billing.some((r) => {
+        const artist = get(r.subject);
+        return (
+          artist?.attributes?.various_artists === true ||
+          /^various artists$/i.test(artist?.name || "") ||
+          /^various artists$/i.test(r.detail?.credited_as || "")
+        );
+      });
+      if (secondary.includes("compilation") || various) return "compilation";
+      if (primary.includes("broadcast")) return "broadcast";
+      const editions =
+        e.type === "release"
+          ? [e]
+          : members.filter((r) => r.type === "release");
+      if (
+        editions.length &&
+        editions.every((r) => r.attributes?.status === "Bootleg")
+      )
+        return "bootleg";
+      if (primary.length !== 1) return "unknown";
+      if (primary[0] === "single") return "single";
+      if (primary[0] === "ep") return "ep";
+      if (primary[0] === "album" && billing.some((r) => isArtist(r.subject)))
+        return secondary.includes("live") ? "live_album" : "album";
+      return "unknown";
+    }
+    const releaseLabel = (value) => releaseLabels[releaseType(value)];
+    const isArtistAlbum = (value) =>
+      ["album", "live_album"].includes(releaseType(value));
+    const releaseMatches = (value, type = "album") =>
+      type === "all" ||
+      (type === "album" ? isArtistAlbum(value) : releaseType(value) === type);
+    const variousArtist = artist => artist?.attributes?.various_artists === true ||
+      /^various artists$/i.test(artist?.name || "");
+    function releaseCurators(id) {
+      return cards(releaseIds(id).flatMap(rid => [
+        ...out(rid, "curated_by").filter(sourced).map(r => r.object),
+        ...inc(rid).filter(r => ["curator", "curates"].includes(r.predicate) && sourced(r)).map(r => r.subject),
+      ])).filter(artist => isArtist(artist.id));
+    }
+    const albumCardCache = new Map(),
+      trackCache = new Map(),
+      albumCache = new Map();
+    function primaryBilling(ids) {
+      const rows = ids.flatMap(r => inc(r, "primary_artist"));
+      const label = rows.filter(r => (r.detail?.role_basis === "label_billing" || r.detail?.label_billing) && sourced(r));
+      return cards((label.length ? label : rows).map(r => r.subject));
+    }
+    function billedArtists(id) {
+      if (!["release", "release_group"].includes(get(id)?.type)) return [];
+      if (get(id).type === "release") {
+        const exact = primaryBilling([id]);
+        if (exact.length) return exact;
+      }
+      return albumCard(id)?.primaryArtists || [];
+    }
+    const billing = id => billedArtists(id).map(a => a.name).join(" & ");
+    function albumCard(id) {
+      id = familyOf(id);
+      if (albumCardCache.has(id)) return albumCardCache.get(id);
+      const e = get(id);
+      if (!e) return null;
+      const all = releaseIds(id);
+      const dates = cards(all)
+        .map((e) => e.date)
+        .filter(Boolean)
+        .sort();
+      const artists = cards(
+        all.flatMap((rid) =>
+          inc(rid)
+            .filter((r) => artistRoles.has(r.predicate))
+            .map((r) => r.subject),
+        ),
+      );
+      const primaryArtists = primaryBilling(all);
+      const curators = releaseCurators(id);
+      const compilationKind = releaseType(e) !== "compilation" ? null
+        : primaryArtists.some(variousArtist) ? "various_artists"
+        : primaryArtists.some(artist => isArtist(artist.id)) || curators.length ? "artist_compilation"
+        : "compilation";
+      const result = {
+        ...e,
+        entity: e,
+        date: e.date || dates[0] || null,
+        dateBasis: e.date || dates.length ? "release" : "unknown",
+        artists,
+        primaryArtists,
+        curators,
+        compilationKind,
+        bands: artists.filter((a) => a.type === "ensemble"),
+        releaseType: releaseType(e),
+        releaseLabel: releaseLabel(e),
+        isArtistAlbum: isArtistAlbum(e),
+        editionCount: (editionIds.get(id) || []).length,
+      };
+      albumCardCache.set(id, result);
+      return result;
+    }
+    function groupedCredits(rows, links = []) {
+      const groups = new Map();
+      for (const r of rows) {
+        if (!isArtist(r.subject)) continue;
+        if (!groups.has(r.subject)) groups.set(r.subject, []);
+        groups.get(r.subject).push(r);
+      }
+      return [...groups]
+        .map(([id, credits]) => ({
+          ...get(id),
+          entity: get(id),
+          roles: unique(credits.map((r) => r.predicate)),
+          instruments: unique(credits.map((r) => r.detail?.instrument)),
+          workIds: unique(
+            credits
+              .filter((r) => get(r.object)?.type === "composition")
+              .map((r) => r.object),
+          ),
+          credits,
+          evidence: evidence([...credits, ...links]),
+        }))
+        .sort(alpha);
+    }
+    function track(id) {
+      if (trackCache.has(id)) return trackCache.get(id);
+      const e = get(id);
+      if (!e || e.type !== "recording") return null;
+      const workLinks = out(id, "performance_of");
+      const works = cards(workLinks.map((r) => r.object)).map((work) => {
+        const matchEvidence = evidence(
+          workLinks.filter((r) => r.object === work.id),
+        );
+        const matchStatus = workLinks.filter(r => r.object === work.id)
+          .map(relationMatchStatus).sort((a, b) => matchRank[a] - matchRank[b])[0] || "unknown";
+        const originalArtist = workLinks.some(r => r.object === work.id &&
+          r.detail?.version_role === "original_artist" && sourced(r));
+        const referencePerformance = workLinks.some(r => r.object === work.id &&
+          r.detail?.version_role === "reference_performance" && sourced(r));
+        return { ...work, matchStatus, matchEvidence, originalArtist, referencePerformance };
+      });
+      const direct = inc(id);
+      const performerRows = direct.filter((r) =>
+        performerRoles.has(r.predicate),
+      );
+      const producerRows = direct.filter((r) => producerRoles.has(r.predicate));
+      const writerRows = [
+        ...direct.filter((r) => writerRoles.has(r.predicate)),
+        ...works.flatMap((w) =>
+          inc(w.id).filter((r) => writerRoles.has(r.predicate)),
+        ),
+      ];
+      const placements = inc(id, "has_track");
+      const appearances = out(id, "appears_on").filter(sourced);
+      const releases = cards([...placements.map(r => r.subject), ...appearances.map(r => r.object)]).filter(allowed);
+      const albums = unique(releases.map(r => familyOf(r.id)))
+        .filter((id) => allowed(get(id)))
+        .map(albumCard)
+        .filter(Boolean);
+      const artists = cards(
+        direct
+          .filter((r) => artistRoles.has(r.predicate))
+          .map((r) => r.subject),
+      );
+      // Exact release billing is separately visible; family billing never identifies a track's band.
+      const bands = cards([
+        ...artists.filter((a) => a.type === "ensemble").map((a) => a.id),
+        ...inc(id, "project_recording")
+          .map((r) => r.subject)
+          .filter((b) => get(b)?.type === "ensemble"),
+      ]);
+      // A placement is an appearance of this recording, not a new performance.
+      // Prefer the artist's own album without depending on assertion order or title.
+      const recordingArtists = new Set([...artists, ...bands].map(artist => artist.id));
+      const artistRelease = release => [...release.primaryArtists, ...release.curators]
+        .some(artist => recordingArtists.has(artist.id));
+      const releaseRank = release => {
+        const own = artistRelease(release);
+        if (release.isArtistAlbum) return own ? 0 : 3;
+        if (["ep", "single"].includes(release.releaseType)) return own ? 1 : 4;
+        if (release.releaseType === "compilation") return own ? 2 : 7;
+        return ["playlist", "bootleg", "broadcast"].includes(release.releaseType) ? 8 : 6;
+      };
+      albums.sort((a, b) => releaseRank(a) - releaseRank(b) ||
+        (a.date || "9999").localeCompare(b.date || "9999") || alpha(a, b));
+      const compilationAppearances = albums.filter(release =>
+        release.releaseType === "compilation" && !artistRelease(release));
+      const artistReleases = albums.filter(artistRelease);
+      const representativeAlbum = albums[0] || null;
+      const representativeIds = new Set(representativeAlbum ? releaseIds(representativeAlbum.id) : []);
+      const durations = placements.filter(r => representativeIds.has(r.subject))
+        .map(r => r.detail?.length_ms).filter(ms => Number.isFinite(ms) && ms > 0);
+      const lengthMs = durations.length && Math.max(...durations) - Math.min(...durations) < 1000
+        ? durations[0] : null;
+      const representativeAlbumEvidence = unique([
+        ...cards([...representativeIds]).flatMap(release => release.evidence || []),
+        ...evidence([...placements.filter(r => representativeIds.has(r.subject)),
+          ...appearances.filter(r => representativeIds.has(r.object)),
+          ...[...representativeIds].flatMap(rid => inc(rid, "primary_artist")),
+          ...direct.filter(r => artistRoles.has(r.predicate)),
+          ...inc(id, "project_recording"),
+          ...[...representativeIds].flatMap(rid => [...out(rid, "curated_by"),
+            ...inc(rid).filter(r => ["curator", "curates"].includes(r.predicate))]).filter(sourced)]),
+      ]);
+      const releaseBands = cards(
+        releases.flatMap((release) =>
+          inc(release.id)
+            .filter(
+              (r) =>
+                r.predicate === "primary_artist" &&
+                get(r.subject)?.type === "ensemble",
+            )
+            .map((r) => r.subject),
+        ),
+      );
+      const releaseArtists = cards(
+        releases.flatMap((release) =>
+          inc(release.id, "primary_artist").map((r) => r.subject),
+        ),
+      );
+      const attrs = e.attributes || {};
+      const dated = [
+        ...performerRows,
+        ...workLinks,
+        ...direct.filter((r) => r.predicate === "recording"),
+      ].filter((r) => /^\d{4}/.test(r.detail?.begin || ""));
+      const sessionDates = unique([
+        attrs.session_date,
+        attrs.recording_date,
+        ...dated.map((r) => r.detail.begin),
+      ]).sort();
+      const placementDates = releases
+        .map((release) => release.date)
+        .filter(Boolean)
+        .sort();
+      const releaseDates = unique(
+        placementDates.length ? placementDates : [e.date],
+      ).sort();
+      const dateValue = sessionDates[0] || releaseDates[0] || null;
+      const result = {
+        ...e,
+        entity: e,
+        performers: groupedCredits(performerRows),
+        producers: groupedCredits(producerRows),
+        writers: groupedCredits(writerRows, workLinks),
+        works,
+        albums,
+        representativeAlbum,
+        lengthMs,
+        representativeAlbumEvidence,
+        representativeAlbumBasis: representativeAlbum
+          ? artistRelease(representativeAlbum) ? "artist_release" : "available_release" : null,
+        artistReleases,
+        compilationAppearances,
+        releases,
+        artists,
+        bands,
+        releaseBands,
+        releaseArtists,
+        date: dateValue,
+        dateEnd: sessionDates.length
+          ? unique(dated.map((r) => r.detail?.end))
+              .sort()
+              .at(-1) || sessionDates.at(-1)
+          : null,
+        dateBasis: sessionDates.length
+          ? "session"
+          : releaseDates.length
+            ? "release"
+            : "unknown",
+        sessionDates,
+        releaseDate: releaseDates[0] || null,
+        dateEvidence: sessionDates.length
+          ? evidence(dated)
+          : unique([
+              ...(placementDates.length ? [] : e.evidence || []),
+              ...releases.flatMap((release) => release.evidence || []),
+              ...evidence([...placements, ...appearances]),
+            ]),
+        personnelKnown: performerRows.length > 0,
+        personnelComplete: attrs.personnel_complete === true,
+        credits: direct.filter((r) => isArtist(r.subject)),
+        evidence: unique([
+          ...(e.evidence || []),
+          ...evidence([
+            ...performerRows,
+            ...producerRows,
+            ...writerRows,
+            ...workLinks,
+          ]),
+        ]),
+      };
+      trackCache.set(id, result);
+      return result;
+    }
+    const orderTracks = (a, b) =>
+      (a.disc ?? 999) - (b.disc ?? 999) ||
+      (a.position ?? 999) - (b.position ?? 999) ||
+      alpha(a, b);
+    function editionTracks(id) {
+      return out(id, "has_track")
+        .map((r) => {
+          const t = track(r.object);
+          return (
+            t && {
+              ...t,
+              disc: r.detail?.disc ?? null,
+              position: r.detail?.position ?? null,
+              lengthMs: r.detail?.length_ms ?? null,
+              trackTitle: r.detail?.title || t.name,
+              writers: r.detail?.placement_writers?.length
+                ? groupedCredits(r.detail.placement_writers.map(subject => ({
+                    subject, object: id, predicate: r.detail.placement_writer_role || "writer", evidence: r.evidence, detail: {},
+                  }))) : t.writers,
+              trackEvidence: r.evidence || [],
+              trackRelation: r,
+            }
+          );
+        })
+        .filter(Boolean)
+        .sort(orderTracks);
+    }
+    // Album-level credits are useful context, never a shared-track assertion.
+    // Stay inside the displayed family and use only an actual track placement.
+    function albumPersonnel(t, preferred) {
+      if (!t || t.personnelComplete) return [];
+      const family = preferred ? familyOf(preferred.id) : t.representativeAlbum?.id;
+      if (!family) return [];
+      const known = new Set(t.performers.map(p => p.id));
+      const editions = t.releases.filter(r => familyOf(r.id) === family);
+      const sources = preferred ? [preferred] : editions.map(r => album(r.id));
+      for (const credit of sources) {
+        if (!credit || ["playlist","compilation","broadcast","bootleg"].includes(credit.releaseType)) continue;
+        const people = credit.releasePerformers.filter(p => p.type === "person" && !known.has(p.id) &&
+          p.credits.some(c => !c.detail?.disc));
+        if (people.length) return people;
+      }
+      return [];
+    }
+    function album(id) {
+      const requestedId = id;
+      if (!allowed(get(id))) return null;
+      id = familyOf(id);
+      if (albumCache.has(requestedId)) return albumCache.get(requestedId);
+      const familyCard = albumCard(id);
+      if (!familyCard) return null;
+      const selectedEdition =
+        get(requestedId)?.type === "release" ? get(requestedId) : null;
+      const card = selectedEdition
+        ? {
+            ...familyCard,
+            ...selectedEdition,
+            entity: selectedEdition,
+            familyId: id,
+            dateBasis: selectedEdition.date ? "release" : "unknown",
+          }
+        : { ...familyCard, familyId: id };
+      const editions = cards(editionIds.get(id) || [])
+        .filter(allowed)
+        .map((e) => ({ ...e, entity: e, tracks: editionTracks(e.id) }))
+        .sort(
+          (a, b) =>
+            (a.date || "9999").localeCompare(b.date || "9999") ||
+            a.tracks.length - b.tracks.length ||
+            alpha(a, b),
+        );
+      const ownTracks = editionTracks(selectedEdition ? requestedId : id);
+      // Keep a single edition's running order and recording identities intact.
+      // A verified credit sheet identifies the standard program. Otherwise use
+      // the most frequent running order. Compare credits only within that pool.
+      const available = editions.filter(e => e.tracks.length);
+      if (!selectedEdition && ownTracks.length) available.unshift({ ...card, tracks: ownTracks });
+      const programs = new Map();
+      for (const ed of available) {
+        const key = JSON.stringify(ed.tracks.map(t => [t.disc, t.position, titleKey(t.trackTitle)]));
+        if (!programs.has(key)) programs.set(key, []);
+        programs.get(key).push(ed);
+      }
+      const verified = available.filter(ed => ed.attributes?.matches_credit_sheet_program);
+      const program = verified.length ? verified : [...programs.values()].sort((a, b) => b.length - a.length)[0] || [];
+      const creditScore = ed => ed.tracks.reduce((sum, t) =>
+        sum + Number(t.performers.some(p => p.type === "person")) + Number(t.writers.length > 0)
+        + Number(t.producers.length > 0) / (ed.tracks.length + 1), 0);
+      const representative = program.sort((a, b) => creditScore(b) - creditScore(a))[0];
+      const tracks = selectedEdition ? ownTracks : representative?.tracks || [];
+      const ordered = selectedEdition ? tracks : [...tracks, ...ownTracks, ...editions.flatMap(e => e.tracks)];
+      const indexed = new Map(ordered.map(t => [t.id, t]));
+      const targets = selectedEdition ? [requestedId] : releaseIds(id);
+      const unpositioned = unique(targets.flatMap(rid => inc(rid, "appears_on").filter(sourced).map(r => r.subject)))
+        .filter(tid => !indexed.has(tid)).map(track).filter(Boolean).sort(alpha);
+      const allTracks = [...indexed.values(), ...unpositioned];
+      const primary = selectedEdition
+        ? primaryBilling([requestedId]) : card.primaryArtists;
+      const selectedArtists = primary.length ? primary : selectedEdition
+        ? cards(
+            inc(requestedId)
+              .filter((r) => artistRoles.has(r.predicate))
+              .map((r) => r.subject),
+          )
+        : card.artists;
+      const creditTargets = unique([id, selectedEdition?.id || representative?.id]);
+      const result = {
+        ...card,
+        releasePerformers: groupedCredits(creditTargets
+          .flatMap(rid => inc(rid).filter(r => performerRoles.has(r.predicate)))),
+        releaseProducers: groupedCredits(creditTargets
+          .flatMap(rid => inc(rid).filter(r => producerRoles.has(r.predicate)))),
+        releaseType: releaseType(selectedEdition || card.entity),
+        releaseLabel: releaseLabel(selectedEdition || card.entity),
+        isArtistAlbum: isArtistAlbum(selectedEdition || card.entity),
+        artists: selectedArtists,
+        primaryArtists: primary,
+        bands: selectedArtists.filter((a) => a.type === "ensemble"),
+        editions,
+        tracks,
+        unpositioned,
+        allTracks,
+        selectedEditionId: selectedEdition?.id || null,
+        bestEditionId: representative?.id || null,
+        representativeEditionId:
+          selectedEdition?.id || representative?.id || null,
+        performers: groupedCredits(
+          (selectedEdition ? tracks : allTracks).flatMap((t) =>
+            t.performers.flatMap((p) => p.credits),
+          ),
+        ),
+        writers: groupedCredits(
+          (selectedEdition ? tracks : allTracks).flatMap((t) =>
+            t.writers.flatMap((p) => p.credits),
+          ),
+        ),
+        producers: groupedCredits(
+          (selectedEdition ? tracks : allTracks).flatMap((t) =>
+            t.producers.flatMap((p) => p.credits),
+          ),
+        ),
+        unknownPersonnelCount: allTracks.filter((t) => !t.personnelKnown)
+          .length,
+      };
+      albumCache.set(requestedId, result);
+      return result;
+    }
+    const inBand = (t, bandId) =>
+      !bandId || bandId === "all" || t.bands.some((b) => b.id === bandId);
+    const dateOrder = (a, b) =>
+      (a.date || "9999").localeCompare(b.date || "9999") || alpha(a, b);
+    const titleKey = value => String(value || "").normalize("NFKC").toLocaleLowerCase().trim().replace(/\s+/g, " ");
+    const contextualCache = new Map();
+    const titledRecordings = new Map();
+    for (const e of entities.values()) if (e.type === "recording") add(titledRecordings, titleKey(e.name), e);
+    function recordingArtistContext(id) {
+      const direct = inc(id).filter(r => sourced(r) &&
+        (artistRoles.has(r.predicate) || r.predicate === "project_recording"));
+      const placements = inc(id, "has_track").filter(sourced);
+      const appearances = out(id, "appears_on").filter(sourced);
+      const releaseCredits = [...placements.map(r => r.subject), ...appearances.map(r => r.object)]
+        .flatMap(rid => inc(rid, "primary_artist").filter(sourced));
+      const rows = [...direct, ...releaseCredits].filter(r => isArtist(r.subject));
+      return { artists: new Set(rows.map(r => r.subject)), evidence: evidence([...rows, ...placements, ...appearances]) };
+    }
+    function possibleComposition(id) {
+      if (contextualCache.has(id)) return contextualCache.get(id);
+      const e = get(id), own = recordingArtistContext(id), groups = new Map();
+      if (own.artists.size) for (const candidate of titledRecordings.get(titleKey(e?.name)) || []) {
+        const links = out(candidate.id, "performance_of").filter(sourced)
+          .filter(r => get(r.object)?.type === "composition");
+        if (!links.length) continue;
+        const other = recordingArtistContext(candidate.id);
+        if (![...own.artists].some(artist => other.artists.has(artist))) continue;
+        for (const link of links) {
+          const ids = [...compositionGroup([link.object]).keys()].sort();
+          const key = ids.join("|"), previous = groups.get(key);
+          groups.set(key, { id: ids[0], ids,
+            evidence: unique([...(previous?.evidence || []), ...own.evidence, ...other.evidence, ...evidence(links)]) });
+        }
+      }
+      const result = groups.size === 1 ? [...groups.values()][0] : null;
+      contextualCache.set(id, result);
+      return result;
+    }
+    function alternateEditionRecording(id, versions) {
+      const placements = inc(id, "has_track");
+      return versions.find(version => inc(version.id, "has_track").some(known => placements.some(candidate =>
+        familyOf(candidate.subject) === familyOf(known.subject) &&
+        candidate.detail?.position != null && candidate.detail.position === known.detail?.position &&
+        (candidate.detail.disc || 1) === (known.detail.disc || 1) &&
+        candidate.detail.length_ms > 0 && candidate.detail.length_ms === known.detail?.length_ms)));
+    }
+    function song(id, options = {}) {
+      const e = get(id);
+      if (!e || !["composition", "recording"].includes(e.type)) return null;
+      let seedWorkIds =
+        e.type === "recording"
+          ? out(id, "performance_of").map((r) => r.object)
+          : [id];
+      const possible = e.type === "recording" && !seedWorkIds.length ? possibleComposition(id) : null;
+      if (possible) seedWorkIds = [possible.id];
+      const group = compositionGroup(seedWorkIds);
+      const workIds = [...group.keys()];
+      const allInterpretations = unique(
+        workIds
+          .flatMap((w) => inc(w, "performance_of").map((r) => r.subject))
+          .concat(e.type === "recording" && out(id, "performance_of").length ? [id] : []),
+      )
+        .map(track)
+        .filter(Boolean)
+        .map((t) => {
+          const matches = t.works.filter(work => group.has(work.id)).map(work => {
+            const path = group.get(work.id);
+            return { ...work, directMatchStatus: work.matchStatus,
+              matchStatus: weakerMatch(work.matchStatus, path.status),
+              identityStatus: path.status, identityEvidence: path.evidence,
+              identityRelations: path.relations,
+              matchEvidence: unique([...work.matchEvidence, ...path.evidence]) };
+          }).sort((a, b) => matchRank[a.matchStatus] - matchRank[b.matchStatus]);
+          return { ...t, workMatch: matches[0], workMatches: matches };
+        })
+        .sort((a,b) => {
+          // Keep two movements of a suite in program order within the same issue.
+          const common = a.releases.find(r => b.releases.some(s => s.id === r.id));
+          if (common && a.date === b.date) {
+            const pos = id => inc(id, "has_track").find(r => r.subject === common.id)?.detail;
+            const left=pos(a.id), right=pos(b.id);
+            if (left?.position && right?.position)
+              return (left.disc || 1) - (right.disc || 1) || left.position - right.position;
+          }
+          return dateOrder(a,b);
+        });
+      const interpretations = allInterpretations.filter(t => inBand(t, options.bandId));
+      const compilationAppearances = interpretations.flatMap(recording => recording.compilationAppearances
+        .map(release => {
+          const placements = inc(recording.id, "has_track").filter(r => familyOf(r.subject) === release.id);
+          const appearances = out(recording.id, "appears_on").filter(r => sourced(r) && familyOf(r.object) === release.id);
+          return { recording, release, placements, appearances,
+            evidence: unique([...(release.evidence || []), ...evidence([...placements, ...appearances])]) };
+        }));
+      const titles = new Set([...cards(workIds), ...allInterpretations].map(item => titleKey(item.name)));
+      const relatedRecordings = [...new Map([...titles].flatMap(title => titledRecordings.get(title) || [])
+        .map(item => [item.id, item])).values()].filter(item => !out(item.id, "performance_of").length)
+        .map(item => ({ item, candidate: possibleComposition(item.id) }))
+        .filter(({ candidate }) => candidate && candidate.ids.some(workId => group.has(workId)))
+        .map(({ item, candidate }) => ({ ...track(item.id), contextEvidence: candidate.evidence,
+          possibleCompositionId: candidate.id, alternativeEditionOf: alternateEditionRecording(item.id, allInterpretations)?.id || null }))
+        .sort(dateOrder);
+      const personnel = cards(
+        interpretations.flatMap((t) => t.performers.map((p) => p.id)),
+      );
+      const sharedPersonnel =
+        interpretations.length > 1
+          ? personnel.filter((p) =>
+              interpretations.every((t) =>
+                t.performers.some((a) => a.id === p.id),
+              ),
+            )
+          : [];
+      const changedPersonnel =
+        interpretations.length > 1
+          ? personnel.filter((p) => !sharedPersonnel.some((s) => s.id === p.id))
+          : [];
+      return {
+        ...e,
+        entity: e,
+        works: cards(workIds),
+        identityLinks: [...new Set([...group.values()].flatMap(path => path.relations))],
+        allInterpretations,
+        totalVersionCount: allInterpretations.length,
+        hiddenVersionCount: allInterpretations.length - interpretations.length,
+        relatedRecordings,
+        compilationAppearances,
+        possibleCompositionId: possible?.id || null,
+        writers: groupedCredits(
+          workIds.flatMap((w) =>
+            inc(w).filter((r) => writerRoles.has(r.predicate)),
+          ),
+        ),
+        interpretations,
+        sharedPersonnel,
+        changedPersonnel,
+        comparisonComplete:
+          interpretations.length > 1 &&
+          interpretations.every((t) => t.personnelComplete),
+        unknownPersonnelCount: interpretations.filter((t) => !t.personnelKnown)
+          .length,
+      };
+    }
+    const musicalCredit = (r) => performerRoles.has(r.predicate) ||
+      writerRoles.has(r.predicate) || producerRoles.has(r.predicate) ||
+      artistRoles.has(r.predicate);
+    // Join exact credited targets only: sibling editions never establish a collaboration.
+    function sharedReleaseCredits(a, b, options = {}) {
+      return unique(out(a).filter(r => musicalCredit(r) &&
+        ["release", "release_group"].includes(get(r.object)?.type)).map(r => r.object))
+        .filter(rid => allowed(get(rid)) &&
+          (!options.bandId || options.bandId === "all" ||
+            inc(rid, "primary_artist").some(r => r.subject === options.bandId)))
+        .map(rid => {
+          const rows = inc(rid).filter(r => [a, b].includes(r.subject) && musicalCredit(r));
+          if (![a, b].every(pid => rows.some(r => r.subject === pid))) return null;
+          const release = get(rid);
+          return { ...release, entity: release, dateBasis: release.date ? "release" : "unknown",
+            credits: rows, evidence: evidence(rows), releaseLabel: releaseLabel(release) };
+        }).filter(Boolean).sort(dateOrder);
+    }
+    function productionConnections(artistId, options = {}) {
+      const result = [];
+      for (const production of out(artistId).filter(r => producerRoles.has(r.predicate))) {
+        const target = get(production.object);
+        if (!target) continue;
+        if (isArtist(target.id)) {
+          if (!options.bandId || options.bandId === "all")
+            result.push({ artist: target, target, production, scope: "artist_relation",
+              credits: [production], evidence: evidence([production]) });
+          continue;
+        }
+        if (!["recording", "release", "release_group"].includes(target.type) || !allowed(target)) continue;
+        if (options.bandId && options.bandId !== "all" &&
+          (target.type === "recording" ? !inBand(track(target.id), options.bandId) :
+            !inc(target.id, "primary_artist").some(r => r.subject === options.bandId))) continue;
+        const artists = groupedCredits(inc(target.id).filter(r =>
+          r.subject !== artistId && (performerRoles.has(r.predicate) || artistRoles.has(r.predicate)) &&
+          (!production.detail?.disc || r.predicate === "primary_artist" || r.detail?.disc === production.detail.disc)));
+        for (const artist of artists) result.push({ artist, target: target.type === "recording" ? track(target.id) : target,
+          production, scope: target.type === "recording" ? "recording" : "release",
+          credits: [production, ...artist.credits], evidence: evidence([production, ...artist.credits]) });
+      }
+      return result;
+    }
+    function producersFor(artistId, options) {
+      // Reverse the same scoped production edges used by pair(). The producer
+      // never becomes a performer or gains the other musician’s role.
+      const ids = new Set(inc(artistId).filter(r => producerRoles.has(r.predicate)).map(r => r.subject));
+      for (const credit of out(artistId)) {
+        if (!performerRoles.has(credit.predicate) && !artistRoles.has(credit.predicate)) continue;
+        for (const producer of inc(credit.object)) {
+          if (producerRoles.has(producer.predicate)) ids.add(producer.subject);
+        }
+      }
+      ids.delete(artistId);
+      return [...ids].filter(isArtist).flatMap(id => productionConnections(id, options)
+        .filter(c => c.artist.id === artistId)
+        .map(c => ({...c, artist:get(id), incoming:true})));
+    }
+    function pair(a, b, options = {}) {
+      const recordings = unique(out(a).filter(r => performerRoles.has(r.predicate) &&
+        get(r.object)?.type === "recording").map(r => r.object))
+        .map(track)
+        .filter(
+          (t) =>
+            inBand(t, options.bandId) &&
+            [a, b].every((id) => t.performers.some((p) => p.id === id)),
+        )
+        .sort(dateOrder);
+      const sharedMemberships = out(a, "member_of").filter((r) =>
+        out(b, "member_of").some((s) => s.object === r.object),
+      );
+      const sharedReleases = sharedReleaseCredits(a, b, options);
+      const productionCredits = [...productionConnections(a, options).filter(r => r.artist.id === b),
+        ...productionConnections(b, options).filter(r => r.artist.id === a)];
+      return {
+        people: cards([a, b]),
+        sharedReleases,
+        productionCredits,
+        recordings,
+        timeline: recordings,
+        albums: unique(
+          recordings.flatMap((t) => t.albums.map((a) => a.id)),
+        ).map(albumCard),
+        projects: cards(sharedMemberships.map((r) => r.object)),
+        sharedCount: recordings.length,
+        evidence: unique([
+          ...evidence(sharedMemberships),
+          ...sharedReleases.flatMap(r => r.evidence),
+          ...productionCredits.flatMap(r => r.evidence),
+          ...recordings.flatMap((t) => t.evidence),
+        ]),
+      };
+    }
+    function focus(id, options = {}) {
+      const e = get(id);
+      if (!allowed(e)) return null;
+      if (["release", "release_group"].includes(e.type))
+        return { ...album(id), kind: "album" };
+      if (e.type === "composition")
+        return { ...song(id, options), kind: "song" };
+      if (e.type === "recording") return { ...track(id), kind: "recording" };
+      const direct = out(id);
+      const credits = direct.filter(
+        (r) =>
+          isArtist(r.subject) &&
+          get(r.object) &&
+          !["member_of", "plays"].includes(r.predicate),
+      );
+      const composedWorks = cards(
+        direct
+          .filter(
+            (r) =>
+              writerRoles.has(r.predicate) &&
+              get(r.object)?.type === "composition",
+          )
+          .map((r) => r.object),
+      );
+      const performed = new Set(
+        direct
+          .filter(
+            (r) =>
+              performerRoles.has(r.predicate) &&
+              get(r.object)?.type === "recording",
+          )
+          .map((r) => r.object),
+      );
+      const composed = new Set([
+        ...direct
+          .filter(
+            (r) =>
+              writerRoles.has(r.predicate) &&
+              get(r.object)?.type === "recording",
+          )
+          .map((r) => r.object),
+        ...composedWorks.flatMap((w) =>
+          inc(w.id, "performance_of").map((r) => r.subject),
+        ),
+      ]);
+      const produced = new Set(
+        direct
+          .filter(
+            (r) =>
+              producerRoles.has(r.predicate) &&
+              get(r.object)?.type === "recording",
+          )
+          .map((r) => r.object),
+      );
+      const credited = new Set(
+        direct
+          .filter(
+            (r) =>
+              artistRoles.has(r.predicate) &&
+              get(r.object)?.type === "recording",
+          )
+          .map((r) => r.object),
+      );
+      const directAlbums = direct
+        .filter(
+          (r) =>
+            ["release", "release_group"].includes(get(r.object)?.type) &&
+            r.predicate !== "member_of",
+        )
+        .map((r) => familyOf(r.object));
+      if (e.type === "ensemble")
+        for (const relation of direct.filter(
+          (r) =>
+            artistRoles.has(r.predicate) && get(r.object)?.type === "release",
+        ))
+          for (const t of editionTracks(relation.object)) credited.add(t.id);
+      const performances = [...performed]
+        .map(track)
+        .filter((t) => t && inBand(t, options.bandId))
+        .sort(dateOrder);
+      const writings = [...composed]
+        .map(track)
+        .filter((t) => t && inBand(t, options.bandId))
+        .sort(dateOrder);
+      const compositions = writings.filter((t) =>
+        t.writers.some((p) => p.id === id && p.roles.includes("composer")),
+      );
+      const productions = [...produced]
+        .map(track)
+        .filter((t) => t && inBand(t, options.bandId))
+        .sort(dateOrder);
+      const recordings = unique([
+        ...performed,
+        ...composed,
+        ...produced,
+        ...credited,
+      ])
+        .map(track)
+        .filter((t) => t && inBand(t, options.bandId))
+        .sort(dateOrder);
+      const albumIds = unique([
+        ...directAlbums,
+        ...recordings.flatMap((t) => t.albums.map((a) => a.id)),
+      ]);
+      const albums = albumIds
+        .filter((id) => allowed(get(id)))
+        .map((aid) => {
+          const a = album(aid);
+          if (
+            !a ||
+            (options.bandId &&
+              !a.bands.some((b) => b.id === options.bandId) &&
+              !a.allTracks.some((t) => inBand(t, options.bandId)))
+          )
+            return null;
+          const ts = a.allTracks.filter((t) => inBand(t, options.bandId));
+          const performedCount = ts.filter((t) => performed.has(t.id)).length,
+            composedCount = ts.filter((t) =>
+              t.writers.some(
+                (p) => p.id === id && p.roles.includes("composer"),
+              ),
+            ).length;
+          const writtenCount = ts.filter((t) => composed.has(t.id)).length;
+          const producedCount = ts.filter((t) => produced.has(t.id)).length;
+          const roles = unique([
+            performedCount ? "performer" : null,
+            ...ts.flatMap((t) =>
+              t.producers.filter((p) => p.id === id).flatMap((p) => p.roles),
+            ),
+            ...ts.flatMap((t) =>
+              t.writers.filter((p) => p.id === id).flatMap((p) => p.roles),
+            ),
+            ...direct
+              .filter((r) => familyOf(r.object) === aid)
+              .map((r) => r.predicate),
+          ]);
+          return {
+            ...a,
+            performedCount,
+            composedCount,
+            writtenCount,
+            producedCount,
+            recordingCount: ts.length,
+            roles,
+          };
+        })
+        .filter(Boolean)
+        .sort(dateOrder);
+      const projectRows =
+        e.type === "person"
+          ? direct.filter((r) => r.predicate === "member_of")
+          : inc(id, "member_of");
+      const projects = projectRows
+        .map((r) => {
+          const p = get(e.type === "person" ? r.object : r.subject);
+          return (
+            p && {
+              ...p,
+              roles: [e.type === "person" ? "member" : "member"],
+              instruments: unique([r.detail?.instrument]),
+              membership: r,
+              evidence: r.evidence || [],
+              sharedCount:
+                e.type === "person"
+                  ? recordings.filter((t) => t.bands.some((b) => b.id === p.id))
+                      .length
+                  : null,
+            }
+          );
+        })
+        .filter(Boolean)
+        .sort(alpha);
+      const collaboratorIds = unique(
+        performances.flatMap((t) => t.performers.map((p) => p.id)),
+      ).filter((pid) => pid !== id && get(pid)?.type === "person");
+      const collaborators = collaboratorIds
+        .map((pid) => {
+          const shared = performances.filter((t) =>
+            t.performers.some((p) => p.id === pid),
+          );
+          return {
+            ...get(pid),
+            roles: ["performed together"],
+            sharedCount: shared.length,
+            recordings: shared,
+            albums: unique(
+              shared.flatMap((t) => t.albums.map((a) => a.id)),
+            ).map(albumCard),
+            evidence: unique(shared.flatMap((t) => t.evidence)),
+          };
+        })
+        .sort((a, b) => b.sharedCount - a.sharedCount || alpha(a, b));
+      // Ensembles expose actual track personnel, while membership stays independently sourced.
+      const ensemblePerformances = recordings.filter(
+        (t) => performed.has(t.id) || credited.has(t.id),
+      );
+      if (e.type === "ensemble")
+        for (const p of cards(
+          ensemblePerformances.flatMap((t) => t.performers.map((p) => p.id)),
+        ).filter((p) => p.type === "person")) {
+          const shared = ensemblePerformances.filter((t) =>
+            t.performers.some((a) => a.id === p.id),
+          );
+          collaborators.push({
+            ...p,
+            roles: ["performer"],
+            sharedCount: shared.length,
+            recordings: shared,
+            albums: unique(
+              shared.flatMap((t) => t.albums.map((a) => a.id)),
+            ).map(albumCard),
+          });
+        }
+      if (e.type === "person") {
+        const releasePeers = cards(unique(direct.filter(r => musicalCredit(r) &&
+          ["release", "release_group"].includes(get(r.object)?.type))
+          .flatMap(r => inc(r.object).filter(musicalCredit).map(r => r.subject))))
+          .filter(p => p.id !== id && p.type === "person");
+        for (const peer of releasePeers) {
+          const sharedReleases = sharedReleaseCredits(id, peer.id, options);
+          if (!sharedReleases.length) continue;
+          const row = collaborators.find(c => c.id === peer.id);
+          if (row) row.sharedReleases = sharedReleases;
+          else collaborators.push({ ...peer, recordings: [], sharedCount: 0, albums: [],
+            sharedReleases, roles: ["shared release credits"], evidence: unique(sharedReleases.flatMap(r => r.evidence)) });
+        }
+      }
+      const songs = cards(
+        unique([
+          ...composedWorks.map((w) => w.id),
+          ...recordings.flatMap((t) => t.works.map((w) => w.id)),
+        ]),
+      )
+        .map((w) => ({
+          ...w,
+          interpretationCount: inc(w.id, "performance_of").length,
+          roles: unique(
+            inc(w.id)
+              .filter((r) => r.subject === id && writerRoles.has(r.predicate))
+              .map((r) => r.predicate),
+          ),
+        }))
+        .sort(alpha);
+      const scopeIds = new Set([
+        id,
+        ...recordings.map((t) => t.id),
+        ...albums.flatMap((a) => releaseIds(a.id)),
+        ...songs.map((w) => w.id),
+      ]);
+      const findings = (archive.findings || []).filter(
+        (f) => f.artist === id || scopeIds.has(f.asset),
+      );
+      return {
+        ...e,
+        entity: e,
+        kind: e.type,
+        projects,
+        members: e.type === "ensemble" ? projects : [],
+        albums,
+        songs,
+        collaborators,
+        performances,
+        compositions,
+        writings,
+        productions,
+        productionConnections: [...productionConnections(id, options), ...producersFor(id, options)],
+        recordings,
+        credits,
+        findings,
+        bands: cards(
+          unique([
+            ...projects.filter((p) => p.type === "ensemble").map((p) => p.id),
+            ...recordings.flatMap((t) => t.bands.map((b) => b.id)),
+          ]),
+        ),
+        roles: unique(credits.map((r) => r.predicate)),
+      };
+    }
+    // This is deliberately separate from titleKey. Flexible typed searches
+    // must never merge works or turn title similarity into a credit.
+    const fold = text => String(text || "").normalize("NFKD").toLowerCase()
+      .replace(/\p{M}/gu, "").replace(/['’‘]/g, "")
+      .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    const lookup = new Map();
+    function searchFields(e) {
+      if (lookup.has(e.id)) return lookup.get(e.id);
+      const release = ["release_group", "release"].includes(e.type);
+      const aliases = (release ? cards(releaseIds(e.id)) : [e]).flatMap(item =>
+        Array.isArray(item.attributes?.aliases) ? item.attributes.aliases.filter(a => typeof a === "string").map(fold) : []);
+      const title = fold(e.name);
+      const names = new Set();
+      const addCredits = id => {
+        for (const r of inc(id)) {
+          if (artistRoles.has(r.predicate) || performerRoles.has(r.predicate) ||
+              writerRoles.has(r.predicate) || producerRoles.has(r.predicate))
+            names.add(get(r.subject)?.name);
+        }
+      };
+      if (release) for (const artist of billedArtists(e.id)) names.add(artist.name);
+      if (e.type === "recording" || e.type === "composition") addCredits(e.id);
+      if (e.type === "recording") {
+        for (const r of out(e.id, "performance_of")) addCredits(r.object);
+        for (const r of inc(e.id, "has_track")) names.add(get(r.subject)?.name);
+      }
+      const documented = e.type === "recording" && out(e.id,"performance_of").some(r => relationMatchStatus(r) === "documented");
+      const fields = { title, aliases, documented, text: fold([title, ...aliases, e.description, e.date, ...names].join(" ")) };
+      lookup.set(e.id, fields);
+      return fields;
+    }
+    function search(query = "", options = {}) {
+      const q = fold(query);
+      const words = q.split(" ");
+      const seenCompositions = new Set();
+      const exactRank = e => {
+        const {title, aliases, documented} = searchFields(e);
+        const priority = { person: 4, ensemble: 4, composition: 3, release_group: 2, release: 2 }[e.type] || Number(documented);
+        return (title === q ? 50 : aliases.includes(q) ? 40 : title.startsWith(q) ? 30 :
+          title.includes(q) ? 20 : words.some(w => title.includes(w)) ? 10 : 0) + priority;
+      };
+      const types = options.types || [
+        "person",
+        "ensemble",
+        "release_group",
+        "release",
+        "composition",
+        "recording",
+        "playlist",
+      ];
+      return [...entities.values()]
+        .filter(
+          (e) =>
+            allowed(e) &&
+            types.includes(e.type) &&
+            !(e.type === "release" && familyOf(e.id) !== e.id) &&
+            (!q || words.every(w => searchFields(e).text.includes(w))),
+        )
+        .sort(
+          (a, b) =>
+            (q && exactRank(b) - exactRank(a)) || alpha(a, b),
+        ).filter(e => {
+          if (e.type !== "composition") return true;
+          const key = [...compositionGroup([e.id]).keys()].sort().join("|");
+          if (seenCompositions.has(key)) return false;
+          seenCompositions.add(key);
+          return true;
+        });
+    }
+    return {
+      archive,
+      entity: get,
+      entities,
+      relations,
+      search,
+      matchesQuery: (e, query, extra) => {
+        const text = searchFields(e).text + " " + fold(extra);
+        return fold(query).split(" ").every(w => text.includes(w));
+      },
+      focus,
+      album,
+      track,
+      song,
+      compositionIds: id => [...compositionGroup([id]).keys()].sort(),
+      pair,
+      familyOf,
+      albumPersonnel,
+      billing,
+      billedArtists,
+      memberCredit: (person, band) => {
+        const rows = out(person, "member_of").filter(r => r.object === band);
+        return rows.find(r => r.detail?.membership_kind === "official") || rows[0];
+      },
+      releaseType,
+      releaseLabel,
+      isArtistAlbum,
+      releaseMatches,
+      releaseTypes,
+      isDiscoverable: (value) => allowed(releaseEntity(value)),
+      albums: familyIds.filter((id) => allowed(get(id))).map(albumCard),
+      artists: [...entities.values()]
+        .filter((e) => ["person", "ensemble"].includes(e.type))
+        .sort(alpha),
+    };
+  }
+  root.createFocusIndex = createFocusIndex;
+  if (typeof module !== "undefined" && module.exports)
+    module.exports = { createFocusIndex };
+})(typeof window !== "undefined" ? window : globalThis);

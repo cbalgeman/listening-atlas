@@ -1,0 +1,179 @@
+/* Album lists and quick listening share the same controls at every scale. */
+#open-saved, button.la-save, button.la-play {
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+  cursor:pointer; min-height:42px; min-width:38px; padding:0; gap:6px;
+  border:none; background:transparent; color:var(--teal); font-size:13px;
+}
+#open-saved { color:var(--at-label); font-weight:550; position:relative; }
+#open-saved b { font:12px var(--mono); color:#f6cf7e }
+#open-saved:has(b:not([hidden])) svg path, .la-save[aria-pressed=true] svg { fill:currentColor }
+.la-save svg { fill:none }
+button.la-save:hover { color:#aa4225 }
+button.la-play { min-width:42px }
+button.la-play span { display:grid; place-items:center; padding-left:2px; border-radius:50%;
+  width:34px; height:34px; font-size:12px; background:#e3e8dd; color:#18483d }
+button.la-play:is(:hover,[aria-pressed=true]) span { color:#fff; background:#244f42 }
+button.la-play[aria-pressed=true] span { outline:1px solid #436755; outline-offset:2px }
+.at-announcement:not(:empty) { position:fixed; top:80px; left:50%; transform:translateX(-50%);
+  padding:10px 16px; width:max-content; max-width:90vw; background:#183932; color:#fff; border-radius:4px;
+  z-index:120; pointer-events:none; font-size:14px; box-shadow:0 4px 12px #141c1622 }
+#saved-dialog { max-width:610px; padding:18px 24px 26px }
+#saved-title { margin:0 }
+#saved-description { font-size:14px; margin:10px 0 16px }
+#saved-list .la-choice { padding:10px 0; border-top:1px solid var(--line) }
+.la-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr)); gap:20px }
+.la-start,.la-next { margin:0 0 24px; padding:17px 0 20px; border-block:1px solid var(--line) }
+.la-start { border-top:0; padding-top:0 }
+.la-section { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:14px }
+.la-section h2,.la-section h3,.la-start h2 {
+  font:400 clamp(24px,2.1vw,33px)/1.13 var(--serif); letter-spacing:-.035em; margin:0; overflow-wrap:anywhere }
+.la-start h2 { margin-bottom:12px }
+.la-choice { min-width:0 }
+.la-choice-row,.la-version-row { display:flex; align-items:center; gap:4px; min-width:0 }
+.la-why { display:block; font:500 12px/1.5 var(--sans); color:#296459; margin-bottom:7px }
+.sleeve.la-art { width:50px; height:50px; margin-right:9px; flex:none; border-radius:2px; box-shadow:0 2px 6px #13181516 }
+.la-art .sleeve-type { font-size:9px; line-height:1; padding:3px; overflow-wrap:anywhere }
+button.la-title, .la-more, .la-lineup button {
+  text-align:left; color:inherit; background:none; cursor:pointer; padding:0; border:0 }
+button.la-title { flex:1; min-width:0; display:block; overflow-wrap:anywhere; line-height:1.3; min-height:44px }
+.la-title strong { display:block; font:600 15px/1.28 var(--sans) }
+.la-title small, .la-title em { display:block; color:#54655b; font:12px/1.45 var(--sans); margin-top:3px }
+.la-title em { color:var(--teal); font-weight:600 }
+.la-title:hover strong, .la-more:hover,.la-lineup button:hover,.la-billed button:hover { text-decoration:underline }
+button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-size:13px }
+.la-record { display:flex; align-items:center; gap:clamp(18px,3vw,40px); padding-bottom:20px }
+.la-record > div { min-width:0; overflow-wrap:anywhere }
+.la-record .la-cover { width:clamp(126px,15vw,192px); height:auto; flex:none; border-radius:2px; box-shadow:0 7px 16px #262f2126 }
+.la-record h1 { margin:7px 0; font:400 clamp(32px,4.6vw,64px)/1.02 var(--serif); letter-spacing:-.055em }
+.la-record small,.la-time { color:#53645a; font:12px var(--mono) }
+.la-billed { margin:9px 0 14px }
+.la-billed button { font-size:17px; color:var(--teal); font-weight:550 }
+.la-map-toggle, .la-credits { margin:0; font-size:14px }
+.la-map-toggle > summary, .la-credits > summary, .la-reveal summary {
+  cursor:pointer; width:fit-content; color:var(--teal); padding:9px 0; font-weight:550 }
+.la-map-toggle > summary { margin:0 0 10px }
+.la-map-toggle h2 { font:400 26px/1.1 var(--serif); margin:8px 0 }
+.la-album-row.mf-track-row { grid-template-columns:24px minmax(0,1fr) 46px auto; gap:0 12px;
+  padding:13px 0 5px; align-items:start }
+.la-album-row .mf-track-number { font-size:12px; padding:0; line-height:24px }
+.la-song { min-width:0 }
+.la-song .mf-track-title { font-size:16px !important; color:var(--mf-ink); min-height:24px; gap:6px }
+.la-written { color:#556459; font-size:13px; margin-top:3px; line-height:1.45 }
+.la-written .mf-link { color:var(--teal); text-align:left }
+.la-time { padding-top:6px; text-align:right }
+.la-actions { display:flex; gap:6px; align-items:center }
+.la-reveal { grid-column:2/-1; min-width:0; font-size:13px }
+.la-reveal summary { padding:7px 0 10px }
+.la-reveal .mf-track-credits { margin:4px 0 16px; padding:10px 0; border-block:1px solid var(--line) }
+.la-reveal[open] { padding-bottom:12px }
+.la-reveal .la-next { margin:8px 0 0; border-bottom:0 }
+.la-versions { margin:14px 0 18px }
+.la-version-row { padding:9px 0; border-block-end:1px solid var(--line) }
+.la-version-row .mf-version-cover { width:50px; height:50px; margin-right:8px; flex:none }
+.la-version-row .mf-timeline-sleeve { width:100%; height:100% }
+.la-version-row .mf-version-listen { width:auto; min-width:84px; margin:0; padding:10px; border-radius:5px }
+.la-lineup { border-left:3px solid #b4b99e; padding:6px 0 6px 16px; margin:18px 0 22px }
+.la-lineup b { display:block; margin-bottom:6px; font-weight:600 }
+.la-lineup small { color:#516459; margin-right:12px; font-size:13px; line-height:1.5 }
+.la-lineup button { margin-right:14px; font-size:14px; min-height:32px; color:var(--teal) }
+.la-lineup i { display:inline-block; width:9px; height:9px; margin-right:6px; background:var(--voice); border-radius:50%; border:1px solid #20342925 }
+.la-result-copy { flex:1; overflow-wrap:anywhere; min-width:0 }
+.finder-result .la-art { width:40px; height:40px; margin:0 }
+#finder[open] { display:flex; flex-direction:column; padding:20px; max-height:86dvh }
+#finder .finder-body { padding:16px 0 0; min-height:0; display:flex; flex-direction:column }
+#finder-results { min-height:0; overscroll-behavior:contain }
+#finder-input { flex:none }
+#finder-results .finder-result { min-height:48px }
+#finder-results .mf-link { display:inline-block; margin:0 0 0 58px; padding:8px 0; min-height:35px }
+#saved-dialog .icon-button, #close-search { width:42px; height:42px }
+@media (max-width: 900px) {
+  .la-grid { gap:12px }
+  #open-saved span { display:none }
+  #open-saved b { position:absolute; right:0; top:1px; font-size:10px }
+}
+@media (max-width: 720px) {
+  .masthead { gap:8px }
+  .at-nav { gap:12px }
+  #open-saved { min-width:34px }
+  .at-nav a[data-view=opportunities] { display:none }
+  .la-record { gap:16px; padding-bottom:6px; align-items:flex-start }
+  .la-record .la-cover { width:32%; max-width:140px }
+  .la-record .la-cover .mf-sleeve-fallback b { font-size:16px }
+  .la-record h1 { font-size:clamp(26px,7.7vw,40px) }
+  .la-record .music-listen-group { max-width:100%; flex-wrap:wrap }
+  .la-record .music-listen small { display:none }
+  .la-record small { font-size:11px }
+  .la-billed button { font-size:15px }
+  .la-billed { margin:5px 0 9px }
+  .la-next, .la-start { margin-bottom:16px; padding-block:12px }
+  .la-grid { display:block }
+  .la-choice + .la-choice { border-top:1px solid var(--line); margin-top:10px; padding-top:10px }
+  .la-why { margin-bottom:4px }
+  .la-album-row.mf-track-row { grid-template-columns:18px minmax(0,1fr) auto; column-gap:7px }
+  .la-time { display:none }
+  .la-actions { gap:0 }
+  .la-album-row .la-reveal[open] { grid-column:1/-1 }
+  .la-reveal[open] summary { margin-left:25px }
+  .la-title strong { font-size:14px }
+  .la-song .mf-track-title { font-size:15px !important }
+  .la-version-row .mf-version-listen { min-width:0; font-size:12px; padding:9px }
+  .la-section h3 { font-size:21px }
+  .la-lineup { padding-left:11px }
+  #saved-dialog { padding:12px 16px }
+  .la-section { align-items:center; margin-bottom:10px }
+  .la-section h2 { font-size:23px }
+}
+@media (max-width: 370px) {
+  .masthead .wordmark { font-size:18px }
+  .masthead { gap:5px; padding-inline:10px }
+  .at-nav { font-size:12px; gap:10px }
+  .la-version-row .mf-version-cover { width:37px; height:37px; margin-right:4px }
+  .la-version-row .mf-version-listen { font-size:11px; padding:7px 5px }
+  .sleeve.la-art { width:42px; height:42px; margin-right:5px }
+}
+
+.la-players { margin-left:auto; max-width:36%; line-height:1.9; text-wrap:balance }
+.la-players > small,.la-on-track small { display:block; font:11px var(--mono); letter-spacing:.03em; margin-bottom:6px; color:#516459 }
+.la-players button.mf-link, .la-billed button.mf-link { font-size:16px !important }
+.la-players div { color:#738378 }
+.la-on-track { display:none }
+.la-record .la-cover .mf-sleeve-fallback b { overflow-wrap:anywhere }
+.la-record .la-cover .mf-sleeve-fallback small { color:inherit; font-size:7px }
+.la-filter-toggle { margin-bottom:8px }
+.la-filter-toggle > summary { cursor:pointer; padding:10px 0; color:var(--teal); font-size:14px }
+.la-filter-toggle .mf-controls { margin:8px 0 12px }
+.la-album-nav { display:flex; flex-wrap:wrap; align-items:baseline; column-gap:28px; border-bottom:1px solid var(--line) }
+.la-album-nav:has(details[open]) { display:block }
+.la-album-nav summary { font-weight:500; margin:0 }
+.la-album-nav > details { margin:0 }
+.la-credits summary { font-weight:500 }
+#content .la-credits + .mf-section-heading { margin-top:12px }
+@media (min-width:850px) {
+  .la-album-row.mf-track-row { grid-template-columns:24px minmax(0,1.1fr) minmax(0,1fr) 46px auto }
+  .la-on-track { display:block; font-size:13px; padding-top:3px; text-wrap:balance }
+  .la-personnel .mf-link { text-align:left }
+  .la-record .music-listen small { display:none }
+  .la-record .la-cover { width:clamp(128px,13vw,170px) }
+}
+@media (max-width:849px) {
+  .la-players { display:none }
+  .la-album-nav { column-gap:18px }
+  .la-album-nav summary { font-size:13px }
+}
+.at-tracks button.la-save { background:transparent; color:var(--teal); border-radius:5px; outline-offset:0 }
+.at-tracks .la-save[aria-pressed=true] { outline:none }
+.at-tracks .la-save:hover { color:#ad4129 }
+.la-versions .la-inline .la-lineup small { color:#425a4e }
+
+/* Shared music keeps both people in view, including on a small screen. */
+.la-pair-actions {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.la-pair-actions .mf-link, .la-pair-profile {font-size:12px}
+.mf-branch .la-pair-profile {align-self:flex-start;padding:6px 4px}
+.mf-collaborator-name {width:100%;text-align:left}
+.mf-pair {scroll-margin-top:95px}
+.mf-pair .mf-comparison-heading h3 .mf-link {font:inherit}
+.mf-pair .mf-pair-event:has(.la-play) {grid-template-columns:65px minmax(0,1fr) auto;align-items:center}
+.mf-pair .mf-pair-event .la-play {flex-shrink:0}
+.mf-pair .la-pair-shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(142px,42%),1fr));gap:14px;margin:12px 0 26px}
+.mf-filter-row [data-mf-filter="pairId"] {max-width:min(58vw,240px)}
+
