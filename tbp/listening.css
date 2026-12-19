@@ -104,7 +104,9 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
   .la-record .la-cover { width:32%; max-width:140px }
   .la-record .la-cover .mf-sleeve-fallback b { font-size:16px }
   .la-record h1 { font-size:clamp(26px,7.7vw,40px) }
-  .la-record .music-listen-group { max-width:100%; flex-wrap:wrap }
+  .la-record .music-listen-group { min-width:0; max-width:100%; flex-wrap:wrap }
+  .la-record .music-service-options[open] { min-width:0; max-width:100% }
+  .la-record .music-service-options > div { width:min(260px,100%); overflow-wrap:anywhere }
   .la-record .music-listen small { display:none }
   .la-record small { font-size:11px }
   .la-billed button { font-size:15px }

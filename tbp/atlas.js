@@ -178,36 +178,40 @@
       }).join("") + "Z"
     );
   }
-  // Cubic centerlines of the six incoming strands in ring coordinates.
-  const strands = [
-    "M-222.95 -153.28C-178.69 -153.28 -86.68 -150.37 -115.1 -109.23",
-    "M-222.95 -127.05C-158.2 -127.05 -57.96 -91.98 -79.83 -38.93",
-    "M-222.95 -100.82C-159.84 -100.82 -104.05 -57.11 -97.13 -5.94",
-    "M-222.95 66.39C-171.31 66.39 -120.97 34.18 -81.41 64.76",
-    "M-222.95 92.62C-177.05 92.62 -144.45 69.56 -114.69 110.76",
-    "M-222.95 118.85C-153.28 118.85 -71.75 153.81 23.13 127.89",
-  ];
+  // The web mark is centered on the drum. Only the folding jacket has leads
+  // to the back panel, a city and a date. The offline renderer shares this frame.
+  const markSize = 360;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { seams, markSize };
+  }
+  // Bring the selected musician to the front as on their own jacket.
+  // Cache the interior lines only when that ring is first explored.
+  const grooves = [];
+  function interior(i) {
+    const steps = members[i].lines;
+    return grooves[i] ??= Array.from({ length: steps - 1 }, (_, n) =>
+      contour(i, (n + 1) / steps),
+    ).join("");
+  }
   let cachedArt;
   function weave() {
     if (cachedArt) return cachedArt;
-    // The 540-square front places the drum at (270, 252) at 1.22x.
-    // Keep this viewBox in ring coordinates for both pointer and keyboard cues.
-    const side = 540 / 1.22;
+    const frame = `${-markSize / 2} ${-markSize / 2} ${markSize} ${markSize}`;
     const shapes = members.map((m, i) =>
       `<g id="ink-${i}" data-ring="${m.key}" stroke="${m.color}">
-        <path id="shape-${i}" fill="${m.color}" fill-opacity=".24" fill-rule="evenodd"
+        <path id="shape-${i}" fill="#101414" fill-rule="evenodd" stroke-width="1.2"
           d="${contour(i, 0)}${contour(i, 1)}"/>
-        <path id="lead-${i}" fill="none" stroke-width="2.5" d="${strands[i]}"/>
-      </g><path id="strand-${i}" stroke-width="16" d="${strands[i]}"/>`,
+        <path id="grooves-${i}" fill="none" stroke-width=".96"/>
+      </g>`,
     ).join("");
-    cachedArt = `<img src="atlas-cover.webp" width="1080" height="1080" fetchpriority="high"
-        alt="December 28. Six strands interlock around The Bad Plus, Minneapolis, 2000–2026.">
-      <svg class="at-weave" viewBox="${-side / 2} ${-252 / 1.22} ${side} ${side}"
+    cachedArt = `<img src="atlas-cover.webp?rings" width="1080" height="1080" fetchpriority="high"
+        alt="Six interlocking rings around The Bad Plus, one for each musician.">
+      <svg class="at-weave" viewBox="${frame}"
         aria-label="Choose a ring to explore a musician.">
         <defs>${shapes}</defs>
         <use class="at-highlight" pointer-events="none"/>
         <a class="at-hit" tabindex="-1" aria-hidden="true">
-          <rect x="${-side / 2}" y="-170" width="${side / 2 + 170}" height="340" fill="transparent"/>
+          <rect x="${-markSize / 2}" y="${-markSize / 2}" width="${markSize}" height="${markSize}" fill="transparent"/>
         </a>
         <a class="at-band" href="#band" aria-label="Explore The Bad Plus">
           <circle r="54" fill="transparent"/>
@@ -222,7 +226,10 @@
       <h1 id="atlas-title">The Bad <em>Plus</em></h1>
       <p>An independent fan guide to six musicians and their collaborators.</p></div>
       <nav class="at-roster" aria-label="Explore the six musicians">${members.map((m) => `<a href="#${m.key}" data-voice="${m.key}" style="--voice:${m.color}"><i></i><span><strong>${m.name}</strong><small>${m.part}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</nav>
-      <a class="at-enter" href="#band">Explore the band <span aria-hidden="true">→</span></a>
+      <div class="at-actions">
+        <button type="button" class="at-hear" aria-controls="at-tune">Hear four versions <span aria-hidden="true">↓</span></button>
+        <a class="at-enter" href="#band">Explore the band <span aria-hidden="true">→</span></a>
+      </div>
     </section>`;
   }
   function studioShelf() {
@@ -239,14 +246,62 @@
         .join("")}</ol>
       <a class="at-more" href="${esc(focusLink(band, { releaseType: "all" }))}">All releases, live recordings and singles →</a></section>`;
   }
-  function startListening() {
+  // Keep these destinations independent of the graph and audio index. The
+  // release check verifies each against the recording and performer credits.
+  const tracks = [
+    ["primary:vast:recording:9", "Reid Anderson", "The Vastness of Space", 2000,
+      "https://freshsoundrecords1.bandcamp.com/track/silence-is-the-question"],
+    ["mb:73318707-a0fe-421d-8951-67b387bec992", "The Bad Plus", "These Are the Vistas", 2003,
+      "https://music.apple.com/us/album/silence-is-the-question/193535775?i=193536783"],
+    ["mb:34249bc6-62b1-482f-8c83-4974328e2d4b", "The Bad Plus", "Blunt Object: Live in Tokyo", 2005,
+      "https://music.apple.com/us/album/silence-is-the-question/191021799?i=191022378"],
+    ["mb:2b6b4740-c9c9-4719-a67b-49d6637b9b60", "The Bad Plus & Joshua Redman", "The Bad Plus Joshua Redman", 2015,
+      "https://music.apple.com/us/album/silence-is-the-question/982088556?i=982088568"],
+  ];
+  const firstListen = {
+    reid: ["Love Is the Answer", "https://freshsoundrecords1.bandcamp.com/track/love-is-the-answer"],
+    dave: ["1972 Bronze Medalist", "https://freshsoundrecords1.bandcamp.com/track/1972-bronze-medalist"],
+    ethan: ["Labyrinth", "https://freshsoundrecords1.bandcamp.com/track/labyrinth"],
+    orrin: ["Boffadem", "https://music.apple.com/us/album/boffadem/1330856784?i=1330856900"],
+    ben: ["Li Po", "https://music.apple.com/us/album/li-po/1850059800?i=1850059822"],
+    chris: ["Cupcakes One", "https://music.apple.com/us/album/cupcakes-one/1850059800?i=1850059818"],
+  };
+  const direct = (label, href) => `<a class="at-direct" href="${href}" target="_blank" rel="noopener noreferrer">
+    <span>${label}</span><small>${href.includes(".bandcamp.com/") ? "Bandcamp" : "Apple Music"} ↗</small></a>`;
+  const memberLinks = (picks = members) => picks.map(m => {
+    const [song, href] = firstListen[m.key];
+    return direct((picks.length === 1 ? "" : m.name + " · ") + song, href);
+  }).join("");
+  const readyPicks = "Open these tracks in Apple Music or Bandcamp.";
+  const pickSection = (progress, failed) =>
+    `<section class="at-opening${failed ? " error" : ""}${progress ? "" : " at-kept"}">
+      ${progress || `<div class="at-progress">${readyPicks}</div>`}
+      <h2>One track from each musician</h2>${memberLinks()}</section>`;
+  function opening(hash, failed) {
+    const id = destination(hash) || new URLSearchParams(hash.slice(1)).get("focus");
+    const selected = members.find(m => m.id === id);
+    const title = selected?.name || "The Bad Plus";
+    const status = failed ? "The full catalog couldn’t load." : "Opening the full catalog…";
+    const progress = `<div class="at-progress"><span role="status">${status} You can listen directly.</span>
+      ${failed ? '<button class="button" data-atlas-retry>Try again ↻</button>' : ""}</div>`;
+    if (!hash || hash === "#opportunities") {
+      return hero() + `<div class="at-sides" data-opening-home>
+        <section class="at-play" aria-labelledby="at-tune">${featured(false)}</section>
+        ${pickSection(progress, failed)}</div>`;
+    }
+    const roster = `<nav class="at-roster" aria-label="Choose a musician">${members.map(m =>
+      `<a href="#${m.key}" style="--voice:${m.color}"${selected === m ? ' aria-current="page"' : ""}><i></i>${m.name}</a>`).join("")}</nav>`;
+    return `<section class="at-opening${failed ? " error" : ""}">
+      <h1>${title}</h1>${progress}
+      ${roster}
+      <h2>${selected ? "With " + selected.name : "One track from each musician"}</h2>
+      ${memberLinks(selected ? [selected] : members)}
+      <h2>Silence Is the Question</h2>
+      ${tracks.map(([, , album, year, href]) => direct(year + " · " + album, href)).join("")}
+    </section>`;
+  }
+  function morePaths() {
     const p = pathwayIds;
-    const tracks = [
-      ["primary:vast:recording:9", "Reid Anderson", "The Vastness of Space", 2000],
-      ["mb:73318707-a0fe-421d-8951-67b387bec992", "The Bad Plus", "These Are the Vistas", 2003],
-      ["mb:34249bc6-62b1-482f-8c83-4974328e2d4b", "The Bad Plus", "Blunt Object: Live in Tokyo", 2005],
-      ["mb:2b6b4740-c9c9-4719-a67b-49d6637b9b60", "The Bad Plus & Joshua Redman", "The Bad Plus Joshua Redman", 2015],
-    ];
     const paths = [
       ["#street-woman", "Street Woman", "Ornette Coleman, The Bad Plus and Broken Shadows"],
       ["#knowing-me", "Knowing Me, Knowing You", "ABBA and The Bad Plus"],
@@ -277,40 +332,104 @@
         "More recordings, bands and connections",
       ],
     ];
-    return `<section class="at-play" aria-labelledby="at-tune"><p class="at-kicker">One tune &nbsp; / &nbsp; Four recordings</p>
-      <h2 id="at-tune"><a href="#silence">Silence Is the Question</a></h2>
+    return `<div class="at-paths"><h3>More ways in</h3>
+      ${paths.map(([href, title, subtitle]) => `<a class="at-path" href="${esc(href)}"><span><strong>${title}</strong><small>${subtitle}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</div>`;
+  }
+  function featured(ready) {
+    return `<div class="at-feature"><p class="at-kicker">One tune &nbsp; / &nbsp; Four recordings</p>
+      <h2 id="at-tune" tabindex="-1"><a href="#silence">Silence Is the Question</a></h2>
       <p class="at-byline">Hear Reid Anderson’s original, then follow the tune through three Bad Plus recordings.</p>
       <div class="at-tracks" data-composition-id="${destination("#silence")}">${tracks
-        .map(([id, artist, title, date]) => {
+        .map(([id, artist, title, date, href]) => {
+          if (!ready) return `<div>${direct(`<strong>${artist}</strong><small>${title} · ${date}</small>`, href)}</div>`;
           const label = esc(artist + " · " + title);
           return `<div><button type="button" data-music-listen="${id}" data-version-listen aria-pressed="false" data-version-caption="${label} · ${date}" aria-label="Listen to Silence Is the Question by ${esc(artist)} on ${esc(title)}" aria-controls="music-player"><span aria-hidden="true">▶</span></button><a href="${focusLink(id)}"><strong>${esc(artist)}</strong><small>${esc(title)} · ${date}</small></a>${root.AtlasListening?.saveButton({id, name:artist + " · " + title}) || ""}</div>`;
         })
         .join(
           "",
-        )}</div><a class="at-more" href="#silence">Compare the recordings →</a>
-      <h3>More ways in</h3>
-      ${paths.map(([href, title, subtitle]) => `<a class="at-path" href="${esc(href)}"><span><strong>${title}</strong><small>${subtitle}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</section>`;
+        )}</div><a class="at-more" href="#silence">Compare the recordings →</a></div>`;
   }
-  function home() {
+  function home(keepPicks = false) {
     return (
       hero() +
       '<div class="at-sides">' +
-      startListening() +
+      `<section class="at-play" aria-labelledby="at-tune">${featured(true)}${morePaths()}</section>` +
+      (keepPicks ? pickSection() : "") +
       studioShelf() +
       "</div>"
     );
   }
+  // A completed download is not a new navigation. Keep the cover, heading
+  // and visible rows in place, even if a visitor already followed a direct link.
+  function finishOpening(container, keepPicks) {
+    const sides = container.querySelector("[data-opening-home]");
+    if (!sides) return false;
+    const picks = sides.querySelector(".at-opening");
+    const keep = keepPicks || picks.contains(document.activeElement) ||
+      (window.scrollY > 0 && picks.getBoundingClientRect().top < window.innerHeight);
+    const rows = [...sides.querySelectorAll(".at-tracks > div")];
+    const focused = rows.find(row => row.contains(document.activeElement));
+    const anchor = focused || (picks.contains(document.activeElement) ? document.activeElement :
+      rows.find(row => row.getBoundingClientRect().bottom > 0) || picks);
+    const top = anchor.getBoundingClientRect().top;
+    const template = document.createElement("template");
+    template.innerHTML = featured(true);
+    const live = template.content.querySelectorAll(".at-tracks > div");
+    rows.forEach((row, i) => row.replaceChildren(...live[i].childNodes));
+    if (keep) {
+      picks.querySelector(".at-progress").textContent = readyPicks;
+      picks.classList.remove("error");
+      picks.classList.add("at-kept");
+    } else picks.remove();
+    sides.removeAttribute("data-opening-home");
+    sides.querySelector(".at-play").insertAdjacentHTML("beforeend", morePaths());
+    sides.insertAdjacentHTML("beforeend", studioShelf());
+    focused?.querySelector("[data-version-listen]").focus({preventScroll:true});
+    if (window.scrollY > 0 && anchor.isConnected)
+      window.scrollBy(0, anchor.getBoundingClientRect().top - top);
+    return true;
+  }
   function wire(container) {
     const area = container.querySelector(".at-hero");
-    if (!area || area.dataset.bound) return;
+    if (!area) return;
+    if (!area.dataset.bound) wireHero(area, container);
+    const list = container.querySelector(".at-studio");
+    if (!list || list.dataset.bound) return;
+    list.dataset.bound = "true";
+    window.MusicPlayback.syncComposition();
+    list.addEventListener("click", (e) => {
+      const filter = e.target.closest("[data-era]");
+      if (!filter) return;
+      let count = 0;
+      for (const row of list.querySelectorAll("[data-lineup]")) {
+        row.hidden =
+          filter.dataset.era !== "-1" &&
+          row.dataset.lineup !== filter.dataset.era;
+        if (!row.hidden) count++;
+      }
+      for (const button of list.querySelectorAll("[data-era]"))
+        button.setAttribute("aria-pressed", button === filter);
+      list.querySelector(".at-count").textContent = count + " albums";
+    });
+  }
+  function wireHero(area, container) {
     area.dataset.bound = "true";
+    area.addEventListener("click", event => {
+      if (!event.target.closest(".at-hear")) return;
+      container.querySelector("#at-tune").focus({preventScroll:true});
+      container.querySelector(".at-feature").scrollIntoView({block:"start"});
+    });
     function cue(key) {
       if (area.dataset.cue === key) return;
       area.dataset.cue = key;
       const ink = area.querySelector(".at-highlight");
       const i = members.findIndex((m) => m.key === key);
       if (i < 0) ink.removeAttribute("href");
-      else ink.setAttribute("href", "#ink-" + i);
+      else {
+        const lines = area.querySelector("#grooves-" + i);
+        if (!lines.hasAttribute("d")) lines.setAttribute("d", interior(i));
+        ink.setAttribute("href", "#ink-" + i);
+      }
       area
         .querySelectorAll("[data-voice]")
         .forEach((link) =>
@@ -320,8 +439,6 @@
     const svg = area.querySelector(".at-weave");
     const hit = svg.querySelector(".at-hit");
     const contours = members.map((_, i) => svg.querySelector("#shape-" + i));
-    const leads = members.map((_, i) => svg.querySelector("#lead-" + i));
-    const threads = members.map((_, i) => svg.querySelector("#strand-" + i));
     function selectRing(event) {
       const matrix = svg.getScreenCTM();
       if (!matrix) return;
@@ -330,14 +447,6 @@
       );
       const bearing = (Math.atan2(local.x, -local.y) / rad + 360) % 360;
       const choices = contours.map((path) => path.isPointInFill(local));
-      // Give thin leads a wider target in empty space only. At a crossing
-      // use the printed stroke and the same over/under rule as the rings.
-      const onRing = choices.includes(true);
-      threads.forEach((path, i) => {
-        if (path.isPointInStroke(local) &&
-            (!onRing || leads[i].isPointInStroke(local)))
-          choices[i] = true;
-      });
       const visible = choices.slice();
       for (const [i, j, a, b] of seams) {
         if (choices[i] && choices[j])
@@ -360,23 +469,6 @@
       );
     for (const event of ["pointerleave", "focusout"])
       area.addEventListener(event, () => cue(""));
-    const list = container.querySelector(".at-studio");
-    if (!list) return;
-    window.MusicPlayback.syncComposition();
-    list.addEventListener("click", (e) => {
-      const filter = e.target.closest("[data-era]");
-      if (!filter) return;
-      let count = 0;
-      for (const row of list.querySelectorAll("[data-lineup]")) {
-        row.hidden =
-          filter.dataset.era !== "-1" &&
-          row.dataset.lineup !== filter.dataset.era;
-        if (!row.hidden) count++;
-      }
-      for (const button of list.querySelectorAll("[data-era]"))
-        button.setAttribute("aria-pressed", button === filter);
-      list.querySelector(".at-count").textContent = count + " albums";
-    });
   }
   root.ListeningAtlas = {
     members,
@@ -385,6 +477,8 @@
     lineups,
     destination,
     displayEntity,
+    opening,
+    finishOpening,
     hero,
     home,
     wire,

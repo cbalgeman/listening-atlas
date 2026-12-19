@@ -263,7 +263,7 @@ function catalogItems() {
           scope.has(e.id) ||
           (e.type === "release" && scope.has(focusIndex.familyOf(e.id)))) &&
         (!c.q || focusIndex.matchesQuery(e, c.q, catalogDate(e))) &&
-        (!c.year || year(catalogDate(e)) === c.year),
+        (!c.year || focusIndex.matchesYear(e, c.year)),
     )
     .sort(
       (a, b) =>
@@ -296,7 +296,10 @@ function catalogContext(e) {
     return [artists.map(artist => artist.name).join(" & ") + (!direct.length && artists.length ? " (release artist)" : ""),
       (track.albums || []).map(album => album.name).join(" / "),
       track.editionHint,
-      track.date ? `${track.dateBasis === "session" ? "Session" : "Release"} ${track.date}${track.dateBasis === "release" ? "; session date unknown" : ""}` : "Date not documented"].filter(Boolean).join(" · ");
+      track.dateBasis === "session" ? `Session ${track.date}` :
+        track.albumSession ? `Album sessions ${track.albumSession.split("/").join(" – ")} · Exact take date unknown` : "",
+      track.releaseDate ? `Release ${track.releaseDate}${track.dateBasis === "release" && !track.albumSession ? " · Session date unknown" : ""}` : "",
+      !track.date && !track.albumSession ? "Date not documented" : ""].filter(Boolean).join(" · ");
   }
   if (e.type === "composition") {
     const song = focusIndex.song(e.id), count = song.totalVersionCount;
@@ -329,7 +332,7 @@ function catalog() {
       .map((t) => option(t.value, t.label, c.type))
       .join(
         "",
-      )}${option("recording", "Recordings", c.type)}${option("composition", "Compositions", c.type)}${option("edition", "Release editions", c.type)}</select></label><label class="field">YEAR<input id="catalog-year" type="number" min="1900" max="2100" placeholder="Any year" value="${esc(c.year)}"></label><label class="field">SCOPE<select id="catalog-scope">${option("artist", "Artist & ensembles", c.scope)}${option("all", "Whole archive", c.scope)}</select></label></div><div class="results-summary"><span role="status">${items.length} ${items.length === 1 ? "match" : "matches"} · ${c.scope === "all" ? "whole archive" : esc(name(state.subject)) + " & associated ensembles"}</span><div class="view-options"><button class="button small" id="catalog-cards" aria-pressed="${c.mode === "cards"}">Cards</button><button class="button small" id="catalog-table" aria-pressed="${c.mode === "table"}">List</button></div></div><div id="catalog-results">${catalogResults(items)}</div>`
+      )}${option("recording", "Recordings", c.type)}${option("composition", "Compositions", c.type)}${option("edition", "Release editions", c.type)}</select></label><label class="field">RECORDED OR RELEASED<input id="catalog-year" type="number" min="1900" max="2100" placeholder="Any year" value="${esc(c.year)}"></label><label class="field">SCOPE<select id="catalog-scope">${option("artist", "Artist & ensembles", c.scope)}${option("all", "Whole archive", c.scope)}</select></label></div><div class="results-summary"><span role="status">${items.length} ${items.length === 1 ? "match" : "matches"} · ${c.scope === "all" ? "whole archive" : esc(name(state.subject)) + " & associated ensembles"}</span><div class="view-options"><button class="button small" id="catalog-cards" aria-pressed="${c.mode === "cards"}">Cards</button><button class="button small" id="catalog-table" aria-pressed="${c.mode === "table"}">List</button></div></div><div id="catalog-results">${catalogResults(items)}</div>`
   );
 }
 function catalogResults(items) {
@@ -709,15 +712,18 @@ function render() {
     focusController?.destroy();
     focusController = null;
     if ((staticDemo && ["exports", "audit"].includes(state.view)) || !Object.hasOwn(views, state.view)) state.view = "opportunities";
-    $("#content").innerHTML = views[state.view]();
+    const entry = home && history.state?.atlasHome;
+    const upgraded = home && window.ListeningAtlas.finishOpening($("#content"), entry?.keepPicks);
+    if (!upgraded) $("#content").innerHTML = home
+      ? window.ListeningAtlas.home(entry?.keepPicks) : views[state.view]();
     if (home) {
       window.ListeningAtlas.wire($("#content"));
       if (window.requestIdleCallback) window.requestIdleCallback(warmCatalog);
       else window.setTimeout(warmCatalog, 300);
-      const entry=history.state?.atlasHome;
       if (entry) {
         document.querySelector(".at-filter [data-era='"+Number(entry.era)+"']")?.click();
-        requestAnimationFrame(()=>{if(state.view==="opportunities")window.scrollTo(0,entry.scroll);});
+        if (!upgraded || !window.scrollY)
+          requestAnimationFrame(()=>{if(state.view==="opportunities")window.scrollTo(0,entry.scroll);});
       }
     }
   }
@@ -742,10 +748,10 @@ function render() {
   document.title = home ? "Listening Atlas · The Bad Plus" :
     (mapOpen ? name(focusController.getState().id) : titles[state.view]) + " · Listening Atlas";
   window.AtlasListening.page(mapOpen ? focusController.getState().id : "", state.view);
-  if (home) window.MusicPlayback.syncComposition();
+  window.MusicPlayback.syncComposition();
 }
 function route() {
-  if (!state.data) return;
+  if (!state.data) return showOpening();
   const fragment = location.hash.slice(1);
   const alias = window.ListeningAtlas.destination(location.hash);
   const currentId = alias || new URLSearchParams(fragment).get("focus");
@@ -759,7 +765,8 @@ function route() {
     : fragment || "opportunities";
   if (state.view !== "dna" && !["catalog","audit","overview","pathways","exports"].includes(state.view))
     state.view = "opportunities";
-  if (state.view !== "dna" || previous !== "dna" || alias) window.scrollTo(0, 0);
+  const openingHome = state.view === "opportunities" && $("#content").querySelector("[data-opening-home]");
+  if (!openingHome && (state.view !== "dna" || previous !== "dna" || alias)) window.scrollTo(0, 0);
   if (state.view === "dna" && previous !== "dna" && previous && !history.state?.musicFocus)
     history.replaceState({...history.state, atlasEntry:true}, "");
   render();
@@ -827,9 +834,10 @@ document.addEventListener("change", (event) => {
     updateInput(el, (v) => (state.audit[id.slice(6)] = v));
 });
 document.addEventListener("click", (event) => {
-  if (state.view==="opportunities" && event.target.closest("a[href]")) {
+  if (state.data && state.view==="opportunities" && event.target.closest('a[href^="#"]')) {
     const era = document.querySelector(".at-filter [aria-pressed=true]")?.dataset.era ?? "-1";
-    history.replaceState({...history.state,atlasHome:{era,scroll:window.scrollY}},"");
+    const keepPicks = Boolean(document.querySelector(".at-kept"));
+    history.replaceState({...history.state,atlasHome:{era,scroll:window.scrollY,keepPicks}},"");
   }
   if (event.target.closest("a.skip")) {
     event.preventDefault();
@@ -966,30 +974,68 @@ $("#about-atlas").addEventListener("click", () => {
   <p>Open Sources on a recording to check the evidence. Possible matches stay labeled. MusicBrainz core data is <a href="https://musicbrainz.org/doc/About/Data_License">CC0</a>. Supplemental MusicBrainz data and our adaptations of it are shared under <a href="https://creativecommons.org/licenses/by-nc-sa/3.0/">CC BY-NC-SA 3.0</a>.</p>
   <p>Players connect to Apple Music, Bandcamp and Spotify. Availability varies by service, region and account. Your selected service is remembered in this browser. Audio and artwork belong to their respective rights holders.</p></section>`);
 });
-async function init() {
-  if (!location.hash || location.hash === "#opportunities") {
-    document.body.classList.add("at-home");
-    $("#content").innerHTML = window.ListeningAtlas.hero();
-    window.ListeningAtlas.wire($("#content"));
-  }
-  try {
-    const response = await fetch(staticDemo ? "catalog.json" : "api/explore", {
-      headers: { Accept: "application/json" },
+let openingFailed = false;
+function showOpening() {
+  const content = $("#content");
+  document.body.classList.add("at-home");
+  $("#status").hidden = true;
+  content.innerHTML = window.ListeningAtlas.opening(location.hash, openingFailed);
+  window.ListeningAtlas.wire(content);
+  content.querySelector("[data-atlas-retry]")?.addEventListener("click", init, {once:true});
+}
+
+// Keep both successful and still-pending reads across a retry. A failed
+// response is evicted, and a change of catalog generation invalidates all.
+const catalogFiles = new Map();
+function catalogFile(name, part = false, expectedHash = "") {
+  if (catalogFiles.has(name)) return catalogFiles.get(name);
+  const request = (async () => {
+    const response = await fetch(name, {
+      headers: { Accept: "application/json" }, cache:"no-cache",
+      signal: globalThis.AbortSignal?.timeout?.(30000),
     });
-    if (!response.ok)
-      throw new Error(`Archive returned HTTP ${response.status}`);
-    const data = await response.json();
-    if (staticDemo && data.parts) {
-      await Promise.all(Object.entries(data.parts).map(async ([key, names]) => {
-        const parts = await Promise.all(names.map(async (name) => {
-          const part = await fetch(name);
-          if (!part.ok) throw new Error(`Could not load ${name} (HTTP ${part.status})`);
-          return part.json();
-        }));
-        data[key] = parts.flat();
-      }));
-      delete data.parts;
-    }
+    if (!response.ok) throw new Error(`Could not load ${name} (HTTP ${response.status})`);
+    let data;
+    if (expectedHash && globalThis.crypto?.subtle) {
+      const bytes = await response.arrayBuffer();
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const hex = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
+      if (hex !== expectedHash) {
+        catalogFiles.clear();
+        throw new Error("The catalog changed while loading");
+      }
+      data = JSON.parse(new TextDecoder().decode(bytes));
+    } else data = await response.json();
+    if (part && !Array.isArray(data)) throw new Error("Incomplete catalog part");
+    return data;
+  })();
+  catalogFiles.set(name, request);
+  request.catch(() => {
+    if (catalogFiles.get(name) === request) catalogFiles.delete(name);
+  });
+  return request;
+}
+async function readCatalog() {
+  const data = {...await catalogFile(staticDemo ? "catalog.json" : "api/explore")};
+  if (staticDemo && data.parts) {
+    await Promise.all(Object.entries(data.parts).map(async ([key, names]) => {
+      const parts = await Promise.all(names.map(name => catalogFile(name, true, data.partHashes?.[name])));
+      data[key] = parts.flat();
+    }));
+    delete data.parts;
+    delete data.partHashes;
+  }
+  catalogFiles.clear();
+  for (const key of ["entities","relations","documents","proofs","subjects","identifiers"]) {
+    if (!Array.isArray(data[key])) throw new Error("Incomplete catalog");
+  }
+  return data;
+}
+async function init() {
+  openingFailed = false;
+  showOpening();
+  try {
+    const data = await readCatalog();
     data.evidence = data.proofs.map(([id, ref, status, confidence, format]) => {
       const [source, url, retrieved_at] = data.documents[ref];
       return { id, source, url, retrieved_at, status, confidence, original_value: format ? {format} : undefined };
@@ -1038,9 +1084,11 @@ async function init() {
     state.view = "";
     route();
   } catch (error) {
-    $("#status").hidden = true;
-    $("#content").innerHTML =
-      `<div class="error"><h1>The archive could not be opened.</h1><p>${esc(error.message)}</p><p>${staticDemo ? "Reload the map. If the problem persists, check that all catalog files were uploaded beside index.html." : "Start the local application server and reload this page."}</p><button class="button" onclick="location.reload()">Try again ↻</button></div>`;
+    console.warn("Listening Atlas could not open the full catalog.", error);
+    state.data = null;
+    openingFailed = true;
+    showOpening();
+    $("#open-search").disabled = true;
     $("#subject").innerHTML = "<option>Archive unavailable</option>";
     $("#subject").disabled = true;
   }

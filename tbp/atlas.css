@@ -208,10 +208,33 @@
   font-size: 14px;
   font-weight: 600;
 }
-.at-enter {
+.at-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px clamp(14px, 3vw, 34px);
   align-self: start;
-  margin-top: 10px;
+  margin-top: 16px;
 }
+.at-actions .at-enter { gap: 8px }
+.at-hear {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  background: var(--at-label);
+  color: var(--at-black);
+  border: 0;
+  border-radius: 24px;
+  font: 600 14px/1.25 var(--sans);
+  cursor: pointer;
+}
+.at-hear:hover { background: #fff }
+.at-hear span { font-size: 17px }
+.at-feature { scroll-margin-top: 22px }
+#at-tune:focus { outline: none }
+#at-tune:focus-visible a { text-decoration: underline; text-underline-offset: .1em }
 .at-enter span {
   font-size: 21px;
 }
@@ -230,6 +253,8 @@
   gap: clamp(40px, 7vw, 110px);
   padding-top: 48px;
 }
+.at-play { grid-row: 1 / span 2 }
+.at-play + .at-studio { grid-row: 1 / span 2 }
 .at-sides h2 {
   font-size: clamp(34px, 3.4vw, 50px);
 }
@@ -458,6 +483,7 @@ footer {
   }
   .at-print {
     width: min(77vw, 316px);
+    width: min(77vw, 34svh, 316px);
     margin: 2px auto 11px;
   }
   .at-roster {
@@ -480,10 +506,13 @@ footer {
   .at-roster b {
     font-size: 14px;
   }
-  .at-enter {
+  .at-actions {
     align-self: center;
-    margin-top: 4px;
+    justify-content: center;
+    margin-top: 10px;
   }
+  .at-actions .at-enter, .at-hear { font-size: clamp(12px,3.6vw,14px); gap: 5px }
+  .at-hear { padding-inline: 12px }
   .at-sides {
     display: flex;
     flex-direction: column;
@@ -493,23 +522,8 @@ footer {
   .at-play {
     display: contents;
   }
-  .at-play .at-kicker {
-    margin: 0 0 -24px;
-  }
-  .at-play .at-byline {
-    margin: -24px 0 0;
-  }
-  .at-tracks {
-    margin: -13px 0 -30px;
-  }
-  .at-play h3,
-  .at-path {
-    order: 2;
-    margin: 0 0 -34px;
-  }
-  .at-path:last-child {
-    margin-bottom: 0;
-  }
+  .at-paths { order: 2 }
+  .at-paths h3 { margin-top: 0 }
   .at-filter {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -716,4 +730,37 @@ footer {
   color: var(--teal);
   margin-left: 10px;
   white-space: nowrap;
+}
+
+/* Direct listening stays available independently of the catalog download. */
+.at-home .at-opening {
+  width:min(100%, 720px);
+  margin:0 auto;
+  padding:clamp(20px,5vw,40px);
+  border:0;
+  color:var(--at-black);
+  background:var(--paper);
+}
+.at-opening h1 {font:normal clamp(32px,6vw,48px)/1.1 var(--serif);margin:0 0 12px}
+.at-opening h2 {font:normal 23px/1.2 var(--serif);margin:26px 0 10px}
+.at-opening .at-roster a, .at-direct {
+  min-height:44px;
+  border-top:1px solid var(--line);
+  color:var(--teal);
+}
+.at-opening .at-roster [aria-current] {font-weight:700;color:var(--at-black)}
+.at-opening .at-roster i {box-shadow:inset 0 0 0 1px #10151526}
+.at-opening .at-roster {grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr));gap:0 12px}
+.at-progress, .at-direct {display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.at-progress {margin:0 0 18px;font-size:15px}
+.at-direct {padding:10px 0}
+.at-direct:hover span, .at-direct:focus span {text-decoration:underline}
+.at-direct small {font-size:13px}
+.at-home .at-sides .at-opening {padding:0; margin:0; align-self:start}
+.at-sides .at-opening h2 {margin-top:0}
+.at-tracks .at-direct {padding:0; border:0; flex-wrap:nowrap}
+.at-tracks .at-direct > small {color:var(--teal); white-space:nowrap}
+@media (max-width:740px) and (max-height:660px) {
+  .at-hero .at-roster {order:1}
+  .at-actions {margin:0 0 10px}
 }

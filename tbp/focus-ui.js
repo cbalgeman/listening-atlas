@@ -37,8 +37,16 @@
   ];
   const year = (date) =>
     /^\d{4}/.test(String(date || "")) ? String(date).slice(0, 4) : "";
-  const albumYear = album => album?.dateBasis === "session"
-    ? `Recorded ${year(album.date)}` : year(album?.date);
+  const albumYear = album => {
+    if (album?.dateBasis === "session") return `Recorded ${year(album.date)}`;
+    const first = year(album?.date);
+    const original = year(album?.attributes?.original_release_year);
+    if (!first && original) return `Album first issued ${original}`;
+    if (!first || typeOf(album) !== "release_group") return first;
+    const us = list(album.editions).filter(r => r.attributes?.country === "US" &&
+      r.attributes.status === "Official").map(r => year(r.date)).filter(Boolean).sort()[0];
+    return us > first ? `${first} · US release ${us}` : first;
+  };
   const human = (value) => String(value || "").replace(/_/g, " ");
   const quantity = (count, singular, plural = `${singular}s`) =>
     `${count} ${count === 1 ? singular : plural}`;
@@ -61,11 +69,17 @@
       const first = format(track.date), last = format(track.dateEnd || track.date);
       const period = first === last ? first : first + " – " + last;
       const albumYear = track.representativeAlbum?.attributes?.original_release_year;
+      if (!track.releaseDate && year(albumYear)) return `Recorded ${period} · album first issued ${year(albumYear)}`;
       const qualifier = albumYear && year(track.releaseDate) > albumYear ? "edition" : "released";
       return `Recorded ${period}${track.releaseDate ? ` · ${qualifier} ${year(track.releaseDate)}` : ""}`;
     }
+    if (track.albumSession) {
+      const window = track.albumSession.split("/").map(format).join(" – ");
+      return `Album sessions ${window} · released ${format(track.date)} · exact take date unknown`;
+    }
     return `Released ${format(track.date)}${track.dateBasis === "release" ? " · session date unknown" : ""}`;
   };
+  const reviewCredit = person => list(person.credits).some(r => r.detail?.role_basis === "review");
   const roleLabel = (person) =>
     [
       ...new Set(
@@ -83,6 +97,7 @@
                 "drum set": "drums",
               })[instrument] || instrument,
           ),
+          ...(reviewCredit(person) ? ["reported in a review"] : []),
         ]
           .map(human)
           .filter(Boolean),
@@ -179,27 +194,12 @@
       hasExactPlayback(value) ? window.MusicPlayback.control(idOf(value)) : "";
     const track = (value) =>
       value?.performers ? value : index.track(idOf(value) || value);
+    function releaseLink(recording, family) {
+      return index.releaseForRecording?.(recording, family) || family;
+    }
     function representativeRelease(recording) {
-      const family = recording.representativeAlbum;
-      if (family) {
-        // A track added to a later edition must not inherit the first issue's
-        // artwork or year (e.g. Street Woman on the 2021 Broken Shadows CD).
-        const placements = list(recording.releases).filter(r => index.familyOf(r.id) === family.id);
-        if (year(family.date) && placements.length &&
-            placements.every(r => year(r.date) > year(family.date))) {
-          return placements.sort((a, b) => a.date.localeCompare(b.date) ||
-            Number(!!artworks[b.id]) - Number(!!artworks[a.id]))[0];
-        }
-        return family;
-      }
-      return (
-        [...list(recording.releases)].sort(
-          (a, b) =>
-            Number(Boolean(artworks[idOf(b)])) -
-              Number(Boolean(artworks[idOf(a)])) ||
-            String(a.date || "9999").localeCompare(String(b.date || "9999")),
-        )[0] || list(recording.albums)[0]
-      );
+      return releaseLink(recording, recording.representativeAlbum) ||
+        list(recording.releases)[0] || list(recording.albums)[0];
     }
     const pivot = (entity, body, className = "mf-link", extra = "") =>
       idOf(entity)
@@ -247,15 +247,16 @@
           const appearances = new Set(list(other.compilationAppearances).map(idOf));
           for (const album of list(other.albums).filter(a => !appearances.has(idOf(a)))) {
             const id = idOf(album);
-            if (!own.has(id) && (!albums.has(id) || label === "another version on")) albums.set(id, [album, label]);
+            if (!own.has(id) && (!albums.has(id) || label === "another version on")) albums.set(id, [releaseLink(other, album), label]);
           }
         }
       }
       return [...albums.values()];
     }
     function recordingVersions(item) {
-      return versionGroups(item).filter(group => group.others.length).map(({work, others}) => {
-        const title = list(item.works).length > 1 ? `Other recordings of ${nameOf(work)}` : "Other recordings of this song";
+      return versionGroups(item).filter(group => group.others.length).map(({work, song, others}) => {
+        const title = song.includesEditionListings ? "Other catalog listings for " + nameOf(work) :
+          list(item.works).length > 1 ? `Other recordings of ${nameOf(work)}` : "Other recordings of this song";
         const cards = others.map(other => {
           const {album: release, artist, credit} = versionInfo(other);
           const label = probableVersion(work, other) ? "Probable composition match" : credit;
@@ -284,6 +285,23 @@
             )
             .join("")
         : `<span class="mf-quiet">${escape(emptyText)}</span>`;
+    }
+    function performerLabel(item) {
+      if (!list(item.performers).length) return "Track performer credits";
+      if (item.attributes?.provider_lists_full_trio) return "Performer credits from Qobuz";
+      return item.personnelComplete ? "Performed by" : "Track credits so far";
+    }
+    function performerCredits(item, album) {
+      const albumPlayers = index.albumPersonnel?.(item, album) || [];
+      const albumLabel = list(item.performers).length ? "Also credited on the album" : "Album personnel";
+      const albumCredits = albumPlayers.length ? `<div>
+        <span class="mf-credit-label">${albumLabel}</span>${credits(albumPlayers)}
+        <small class="mf-credit-scope">Their roles on this track are unconfirmed.</small>
+      </div>` : "";
+      return `<div class="mf-performer-credits"><div>
+        <span class="mf-credit-label">${performerLabel(item)}</span>
+        ${credits(item.performers, "No individual track performers documented")}
+      </div>${albumCredits}</div>`;
     }
     function writingCredits(item) {
       if (item.attributes?.writing_tradition !== "traditional" || item.trackRelation?.detail?.placement_writers?.length) {
@@ -432,7 +450,7 @@
     }
     function recordingAlbums(recording) {
       const seen = new Set(list(recording.compilationAppearances).map(idOf));
-      return [representativeRelease(recording), ...list(recording.albums), ...list(recording.releases)]
+      return [representativeRelease(recording), ...list(recording.albums).map(album => releaseLink(recording, album)), ...list(recording.releases)]
         .filter(item => {
           if (!item) return false;
           const family = index.familyOf(item.id);
@@ -495,7 +513,7 @@
             state.role
           ] || "performers";
         const releaseCredits = group === "performers" ? list(album.releasePerformers)
-          : group === "producers" ? list(album.releaseProducers) : [];
+          : group === "producers" ? list(album.releaseProducers) : list(album.releaseWriters);
         const people = new Map();
         for (const credit of [...releaseCredits, ...tracks.flatMap(item => list(item[group]))]) {
           if (state.role === "composer" && !list(credit.roles).includes("composer")) continue;
@@ -519,9 +537,9 @@
         recordingArtist = versionArtists(recording);
         creditSummary = trackCredits(recording);
         const ownReleases = recordingAlbums(recording).map(item => [item, "Released on"]);
-        const works = versionGroups(recording).map(({work, others}) => [work,
+        const works = versionGroups(recording).map(({work, song, others}) => [work,
           work.matchStatus === "inferred" ? "Probable composition match" :
-            others.length ? `Compare ${others.length + 1} recordings` : "A version of"]);
+            others.length ? `Compare ${others.length + 1} ${song.includesEditionListings ? "listings" : "recordings"}` : "A version of"]);
         left = [...works, ...ownReleases];
         const people = state.role === "producer" ? list(recording.producers)
           : ["writer", "composer"].includes(state.role) ? list(recording.writers)
@@ -584,7 +602,6 @@
               "shared release credits" : "production connection"];
           if (
             state.lens === "projects" &&
-            type === "person" &&
             !item.memberships?.length
           )
             return [item, "recording credit with"];
@@ -612,11 +629,13 @@
         unknown: "unclassified release",
         all: "release",
       };
+      const listingMap = state.lens === "songs" && artistItems &&
+        index.groupListings?.(artistItems.map(([item]) => item)).length < artistItems.length;
       const category =
         state.lens === "albums"
           ? releaseNouns[state.releaseType] || "release"
           : state.lens === "songs"
-            ? "song / recording"
+            ? listingMap ? "catalog listing" : "song / recording"
             : state.lens === "projects"
               ? type === "ensemble"
                 ? "member"
@@ -624,7 +643,7 @@
               : "collaborator";
       const categoryPlural =
         state.lens === "songs"
-          ? "songs & recordings"
+          ? listingMap ? "catalog listings" : "songs & recordings"
           : state.lens === "projects" && type !== "ensemble"
             ? "bands & projects"
             : `${category}s`;
@@ -705,6 +724,9 @@
       return "";
     }
     function matchesRole(item) {
+      return matchesCredit(item, state);
+    }
+    function matchesCredit(item, state) {
       if (state.role === "all" && !state.personId) return true;
       let recording;
       if (typeOf(item) === "recording" || item.performers)
@@ -759,12 +781,15 @@
     }
     function albumIntro(album) {
       const artists = list(index.billedArtists(state.id));
-      const players = unique(album.tracks.flatMap(t => t.performers).filter(p => typeOf(p) === "person"));
+      const players = unique([...list(album.releasePerformers), ...album.tracks.flatMap(t => t.performers)]
+        .filter(p => typeOf(p) === "person"));
       const names = players.slice(0, 6).map(p => pivot(p)).join(" · ");
       const other = players.length > 6 ? ` <small>+${players.length - 6} more</small>` : "";
       return `<header class="la-record">
         ${sleeve(album, "la-cover", false)}
-        <div><small>${escape([albumYear(album), entityLabel(album.entity), quantity(album.tracks.length, "track")].filter(Boolean).join(" · "))}</small>
+        <div><small>${escape([albumYear(album), entityLabel(album.entity), album.attributes?.tracklist_partial && album.attributes.documented_track_count
+          ? `${album.tracks.length} of ${album.attributes.documented_track_count} tracks indexed`
+          : quantity(album.tracks.length, "track")].filter(Boolean).join(" · "))}</small>
         <h1 tabindex="-1">${escape(nameOf(album))}</h1>
         <div class="la-billed">${artists.map(a => pivot(a)).join(" &amp; ")}</div>
         ${window.MusicPlayback.control(state.id)}</div>
@@ -778,19 +803,15 @@
       const versions = unique(groups.flatMap(g => g.song.allInterpretations || g.song.interpretations)).filter(matches);
       const count = versions.length;
       const position = item.disc > 1 ? item.disc + "." + item.position : item.position || i + 1;
-      const otherPlayers = index.albumPersonnel?.(item, album) || [];
-      const people = !list(item.performers).length && list(album.releasePerformers).length
-        ? `<div><span class="mf-credit-label">Album personnel · track unconfirmed</span>${credits(album.releasePerformers)}</div>`
-        : `<div><span class="mf-credit-label">${item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" : "Performed by"}</span>${credits(item.performers)}</div>${otherPlayers.length ? `<div><span class="mf-credit-label">Also on album · track unconfirmed</span>${credits(otherPlayers)}</div>` : ""}`;
       const controls = listening.listen(item) || exactPlayback(item);
       const writerLine = writers.length && item.attributes?.writing_tradition !== "traditional"
         ? `<div class="la-written">Written by ${writers.map(w => pivot(w)).join(", ")}</div>` : "";
       const performers = list(item.performers).filter(p => typeOf(p) === "person");
-      const playerLine = performers.length ? `<div class="la-personnel">${performers.slice(0, 5).map(p => pivot(p)).join(" · ")}${performers.length > 5 ? " +" + (performers.length - 5) : ""}</div>` : "";
+      const playerLine = performers.length ? `<div class="la-personnel">${performers.slice(0, 5).map(p => pivot(p) + (reviewCredit(p) ? " (review)" : "")).join(" · ")}${performers.length > 5 ? " +" + (performers.length - 5) : ""}</div>` : "";
       const comparison = groups.map(({work,song}) => {
         const items = list(song.allInterpretations || song.interpretations).filter(matches);
         return `<div class="la-versions" data-local-versions data-composition-id="${escape(work.id)}">
-          <div class="la-section"><h3>${escape(groups.length > 1 ? nameOf(work) : "Compare recordings")}</h3><button type="button" class="mf-link" data-mf-versions="${escape(work.id)}">Full timeline ↗</button></div>
+          <div class="la-section"><h3>${escape(groups.length > 1 ? nameOf(work) : song.includesEditionListings ? "Compare listings" : "Compare recordings")}</h3><button type="button" class="mf-link" data-mf-versions="${escape(work.id)}">Full timeline ↗</button></div>
           ${items.map(t => {
             const info = versionInfo(t);
             const credit = probableVersion(work,t) ? "Probable composition match" : info.credit;
@@ -806,11 +827,11 @@
       return `<article class="mf-track-row la-album-row" data-track="${escape(item.id)}">
         <span class="mf-track-number">${escape(position)}</span>
         <div class="la-song">${pivot(item,`<strong>${escape(title)}</strong> ↗`,"mf-track-title")}${writerLine}</div>
-        <div class="la-on-track">${playerLine ? "<small>Performed by</small>" + playerLine : ""}</div>
+        <div class="la-on-track">${playerLine ? `<small>${performerLabel(item)}</small>${playerLine}` : ""}</div>
         <span class="la-time">${duration(item.lengthMs)}</span><div class="la-actions">${controls}${listening.saveButton(item)}</div>
         <details name="album-track" class="la-reveal">
           <summary>Credits${count > 1 ? ` <span>· ${count} ${groups.some(g => g.song.includesEditionListings) ? "listings" : "versions"}</span>` : ""}</summary>
-          <div class="mf-track-credits">${people}<div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>
+          <div class="mf-track-credits">${performerCredits(item, album)}<div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>
             ${list(item.producers).length ? `<div><span class="mf-credit-label">Produced by</span>${credits(item.producers)}</div>` : ""}</div>
           ${item.attributes?.performer_credit_caveat ? `<p class="mf-note">${escape(item.attributes.performer_credit_caveat)}</p>` : ""}
           ${comparison}
@@ -818,15 +839,12 @@
         </details>
       </article>`;
     }
-    function songRow(value, i, withComparison = false, album = null) {
+    function songRow(value, i, withComparison = false, album = null, allowCompare = false) {
       const item = track(value);
       const entity = object(item);
       if (!item || !entity) return "";
       if (album && window.AtlasListening) return compactTrack(item, i, album);
-      const albumLineup = !list(item.performers).length && list(album?.releasePerformers).length;
-      const peopleLabel = item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" :
-        albumLineup ? "Album personnel" : "Performed by";
-      const note = item.attributes?.performer_credit_caveat || (albumLineup ? "Individual track personnel have not been documented." : "");
+      const note = item.attributes?.performer_credit_caveat;
       return `<article class="mf-track-row"><span class="mf-track-number">${escape(value.disc > 1 ? `${value.disc}.${value.position || i + 1}` : value.position || i + 1)}</span><div class="mf-track-main"><div class="mf-track-heading">${pivot(entity, `<strong>${escape(value.trackTitle || entity.name)}</strong><span aria-hidden="true">↗</span>`, "mf-track-title")}${withComparison ? versionListen(value) : exactPlayback(entity)}${window.AtlasListening?.saveButton(item) || ""}</div>${album ? "" : `<div class="mf-track-meta">${[
         representativeRelease(item),
       ]
@@ -845,7 +863,7 @@
               )
               .join(" · ")}</div>`
           : ""
-      }${withComparison ? "" : album ? albumVersionLinks(item) : versionsLink(item)}<div class="mf-track-credits"><div><span class="mf-credit-label">${peopleLabel}</span>${credits(albumLineup ? album.releasePerformers : item.performers)}</div><div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>${list(item.producers).length ? `<div><span class="mf-credit-label">Produced by</span>${credits(item.producers)}</div>` : ""}</div>${note ? `<span class="mf-partial-credit">${escape(note)}</span>` : ""}${withComparison ? `<button type="button" class="mf-compare-button" data-mf-compare="${escape(entity.id)}" aria-pressed="${[state.compare, state.compareTo].includes(entity.id)}">${state.compare === entity.id ? "First version selected" : state.compareTo === entity.id ? "Comparing this version" : "Compare lineup"}<span aria-hidden="true"> ⇄</span></button>` : ""}</div><span class="mf-duration">${duration(value.lengthMs)}</span></article>`;
+      }${withComparison ? "" : album ? albumVersionLinks(item) : versionsLink(item)}<div class="mf-track-credits">${performerCredits(item, album)}<div><span class="mf-credit-label">Written by</span>${writingCredits(item)}</div>${list(item.producers).length ? `<div><span class="mf-credit-label">Produced by</span>${credits(item.producers)}</div>` : ""}</div>${note ? `<span class="mf-partial-credit">${escape(note)}</span>` : ""}${allowCompare && canCompare(item) ? `<button type="button" class="mf-compare-button" data-mf-compare="${escape(entity.id)}" aria-pressed="${[state.compare, state.compareTo].includes(entity.id)}">${state.compare === entity.id ? "First version selected" : state.compareTo === entity.id ? "Comparing this version" : "Compare lineup"}<span aria-hidden="true"> ⇄</span></button>` : ""}</div><span class="mf-duration">${duration(value.lengthMs)}</span></article>`;
     }
     function albumVersionLinks(item) {
       const albums = otherAlbumEdges(item);
@@ -869,7 +887,7 @@
         .filter(matchesRole)
         .filter(matchesPeriod);
     }
-    function editionLabel(edition) {
+    function editionLabel(edition, siblings = []) {
       const formats = list(edition?.attributes?.media_formats).map(f =>
         f === "Digital Media" ? "Digital edition" : f.replace(/^(\d+)" Vinyl$/, "$1-inch vinyl"));
       const code = edition?.attributes?.country;
@@ -877,7 +895,16 @@
       if (!region && /^[A-Z]{2}$/.test(code || "") && typeof Intl.DisplayNames === "function") {
         region = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code);
       }
-      return [...formats, region].filter(Boolean).join(" · ") || "Release edition";
+      const label = [...formats, region].filter(Boolean).join(" · ") || "Release edition";
+      const twins = siblings.filter(other => other.id !== edition.id && other.date === edition.date &&
+          editionLabel(other) === label);
+      if (!twins.length) return label;
+      const number = item => list(item.attributes?.catalog_numbers).filter(n => n !== "[none]").join(", ");
+      const same = twins.filter(t => number(t) === number(edition));
+      const catalog = number(edition) || "No catalog number listed";
+      if (!same.length) return label + " · " + catalog;
+      const order = [...same, edition].map(item => item.id).sort();
+      return label + " · " + (number(edition) ? catalog + " · " : "") + "Listing " + (order.indexOf(edition.id) + 1);
     }
     function albumPanel() {
       const album = index.album(state.id);
@@ -903,24 +930,30 @@
         .filter(Boolean)
         .join(" · ");
       const description = album.attributes?.archival_series && album.description;
-      const releaseCredits = [[album.releasePerformers, "Album personnel"], [album.releaseProducers, "Album produced by"]]
+      const releaseCredits = [[album.releasePerformers, "Album personnel"], [album.releaseProducers, "Album produced by"],
+        [album.releaseWriters, "Album writing credits"]]
         .filter(([people]) => list(people).length)
         .map(([people,title]) => `<div><span class="mf-credit-label">${title}</span><div class="mf-person-list">${credits(people)}</div></div>`).join("");
-      const albumSources = [...list(album.releasePerformers), ...list(album.releaseProducers)].flatMap(p => list(p.evidence));
+      const albumSources = [...list(album.releasePerformers), ...list(album.releaseProducers), ...list(album.releaseWriters)]
+        .flatMap(p => list(p.evidence));
       const total = list(album.tracks).length;
+      const titles = tracks.length === total ? list(album.attributes?.program_titles) : [];
+      const unlinked = titles.length ? `<section class="mf-editions"><h3>Also on this edition</h3>
+        <p>The label lists these titles. The exact recordings are still unconfirmed.</p>
+        ${titles.map(t => `<p>${t.disc > 1 ? "Disc " + escape(t.disc) + " · " : ""}${escape(t.position)} · ${escape(t.title)}</p>`).join("")}</section>` : "";
       const showAll = tracks.length < total ? `<button class="mf-link" type="button" data-mf-action="all-tracks">Show all ${total} tracks</button>` : "";
       const preferred = album.selectedEditionId && album.bestEditionId !== album.selectedEditionId ? get(album.bestEditionId) : null;
       const richer = preferred && index.album(preferred.id).tracks.filter(t => t.performers.length && t.writers.length).length >
         album.tracks.filter(t => t.performers.length && t.writers.length).length;
       const compare = richer ? `<p class="mf-note">${pivot(preferred, escape("View fuller track credits · " + editionLabel(preferred)))}</p>` : "";
       return `${filters(false)}${description ? `<p class="mf-release-context">${escape(description)}</p>` : ""}${releaseCredits ? `<details class="la-credits"><summary>Album credits</summary><section class="mf-release-credits">${releaseCredits}${evidenceButton(albumSources, "Album credit sources")}</section></details>` : ""}${sectionHeading(album.attributes?.tracklist_partial ? "Indexed tracks" : "Tracklist", window.AtlasListening && !aliases.length ? "" : caption, tracks.length)}${showAll}${compare}${tracks.length ? `<div class="mf-tracklist">${tracks.map((item, i) => songRow(item, i, false, album)).join("")}</div>` : total ? empty("No tracks match these filters", "") : empty("Tracklist unavailable", "This release has no numbered tracks in the archive.")}${
-        list(album.editions).length > 1
+        unlinked}${list(album.editions).length > 1
           ? `<details class="mf-editions"><summary>${album.editions.length} documented editions</summary><div>${list(
               album.editions,
             )
               .map(
                 (item) =>
-                  `<div>${pivot(item, `<strong>${escape(editionLabel(item))}</strong>`)}<span>${escape([item.date, quantity(list(item.tracks).length, "track"), list(item.tracks).length ? `${list(item.tracks).filter(t => list(t.performers).some(p => typeOf(p) === "person")).length} with named players` : ""].filter(Boolean).join(" · "))}</span></div>`,
+                  `<div>${pivot(item, `<strong>${escape(editionLabel(item, album.editions))}</strong>`)}<span>${escape([item.date, quantity(list(item.tracks).length, "track"), list(item.tracks).length ? `${list(item.tracks).filter(t => list(t.performers).some(p => typeOf(p) === "person")).length} with named players` : ""].filter(Boolean).join(" · "))}</span></div>`,
               )
               .join("")}</div></details>`
           : ""
@@ -930,28 +963,15 @@
       const item = index.track(state.id);
       const related = index.song(state.id);
       const trackPlayers = list(item.performers);
-      const playerIds = new Set(trackPlayers.map(idOf));
-      let releaseContext;
-      let albumOnlyPlayers = [];
-      if (!item.personnelComplete) {
-        for (const release of list(item.releases)) {
-          if (item.representativeAlbum && index.familyOf(idOf(release)) !== item.representativeAlbum.id) continue;
-          const album = index.album(idOf(release));
-          const additional = index.albumPersonnel?.(item, album) ?? list(album?.releasePerformers).filter(p => !playerIds.has(idOf(p)));
-          if (additional.length) {
-            releaseContext = album;
-            albumOnlyPlayers = additional;
-            break;
-          }
-        }
-      }
-      const albumDetails = releaseContext && trackPlayers.length
+      const releaseContext = representativeRelease(item);
+      const albumOnlyPlayers = index.albumPersonnel?.(item) || [];
+      const albumDetails = releaseContext && trackPlayers.length && albumOnlyPlayers.length
         ? `<details class="mf-album-personnel"><summary>Also credited on the album</summary><p class="mf-note">These credits apply to ${pivot(releaseContext)}. Their roles on this track are unconfirmed.</p><div class="mf-person-list">${credits(albumOnlyPlayers)}</div></details>` : "";
       const editions = recordingAlbums(item);
       const compilationRows = list(item.compilationAppearances).map(release => ({recording:item,release,evidence:release.evidence}));
-      const personnel = releaseContext && !trackPlayers.length
-        ? `<h3>Album personnel</h3><div class="mf-person-list">${credits(releaseContext.releasePerformers)}</div><p class="mf-note">Credited on ${pivot(releaseContext)}. Individual track personnel have not been documented.</p>`
-        : `<h3>${item.attributes?.provider_lists_full_trio ? "Performer credits from Qobuz" : "The players"}</h3><div class="mf-person-list">${credits(trackPlayers)}</div>${albumDetails}`;
+      const personnel = releaseContext && !trackPlayers.length && albumOnlyPlayers.length
+        ? `<h3>Album personnel</h3><div class="mf-person-list">${credits(albumOnlyPlayers)}</div><p class="mf-note">Credited on ${pivot(releaseContext)}. Individual track personnel have not been documented.</p>`
+        : `<h3>${performerLabel(item)}</h3><div class="mf-person-list">${credits(trackPlayers, "No individual track performers documented")}</div>${albumDetails}`;
       return `${filters(false)}${versionsLink(item)}${related?.possibleCompositionId ? `<p class="mf-note">A possible connection uses this title and source-backed artist context. This recording has no linked composition; its identity is unconfirmed.</p>` : ""}${recordingVersions(item)}${sectionHeading("The recording", [versionArtists(item), dateLabel(item)].filter(Boolean).join(" · "))}<div class="mf-recording-details"><section><h3>The composition</h3>${
         list(item.works).length
           ? list(item.works)
@@ -967,7 +987,12 @@
               "Composition not linked",
               "This recording has no documented composition link in the archive.",
             )
-      }<h3>Written by</h3><div class="mf-person-list">${writingCredits(item)}</div></section><section>${personnel}${item.attributes?.performer_credit_caveat ? `<p class="mf-note">${escape(item.attributes.performer_credit_caveat)}</p>` : ""}</section></div>${list(item.producers).length ? `<section class="mf-recording-producers"><h3>Produced by</h3>${credits(item.producers)}</section>` : ""}${sectionHeading("Releases with this recording", "")}<div class="mf-album-grid">${editions.map(album => card(album)).join("") || (compilationRows.length ? "" : empty("No release linked", "A release connection has not been documented."))}</div>${compilationAppearances({compilationAppearances:compilationRows}, [item])}${evidenceButton([...list(item.dateEvidence), ...[...list(item.performers), ...list(item.writers), ...list(item.producers)].flatMap(p => list(p.evidence))], "Recording sources")}`;
+      }<h3>Written by</h3><div class="mf-person-list">${writingCredits(item)}</div></section><section>${personnel}${item.attributes?.performer_credit_caveat ? `<p class="mf-note">${escape(item.attributes.performer_credit_caveat)}</p>` : ""}</section></div>${list(item.producers).length ? `<section class="mf-recording-producers"><h3>Produced by</h3>${credits(item.producers)}</section>` : ""}${sectionHeading("Releases with this recording", "")}<div class="mf-album-grid">${editions.map(album => card(album)).join("") || (compilationRows.length ? "" : empty("No release linked", "A release connection has not been documented."))}</div>${compilationAppearances({compilationAppearances:compilationRows}, [item])}${evidenceButton([...list(item.dateEvidence), ...list(item.albumSessionEvidence), ...[...list(item.performers), ...list(item.writers), ...list(item.producers)].flatMap(p => list(p.evidence))], "Recording sources")}`;
+    }
+    const canCompare = item => list(item?.performers).some(p => typeOf(p) === "person");
+    function comparableGroups(items) {
+      const documented = items.filter(canCompare);
+      return index.groupListings?.(documented) || documented.map(t => [t]);
     }
     function comparePanel(interpretations) {
       if (!state.compare || state.compare === "none") return "";
@@ -975,9 +1000,9 @@
       const b = state.compareTo
         ? interpretations.find((item) => idOf(item) === state.compareTo)
         : null;
-      if (!a?.entity) return "";
+      if (!a?.entity || !canCompare(a) || (b && comparableGroups([a, b]).length < 2)) return "";
       if (!b?.entity)
-        return `<aside class="mf-comparison"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>${escape(nameOf(a))}</h3><p>First version selected. Choose “Compare lineup” on another version to see the players they share and the players who change.</p></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></aside>`;
+        return `<aside class="mf-comparison"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>${escape(nameOf(a))}</h3><p>First version selected. Choose “Compare lineup” on another version to compare its documented track credits.</p></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></aside>`;
       const idsA = new Set(list(a.performers).map(idOf));
       const idsB = new Set(list(b.performers).map(idOf));
       const shared = list(a.performers).filter((person) =>
@@ -991,20 +1016,21 @@
       );
       const title = (value) =>
         `${albumWithArtist(representativeRelease(value) || value)}${year(value.date) ? ` · ${year(value.date)} ${value.dateBasis === "session" ? "session" : "release"}` : ""}`;
-      return `<aside class="mf-comparison"><div class="mf-comparison-heading"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>Same music. Who changes?</h3></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></div><div class="mf-shared"><h4>Shared players <span>${shared.length}</span></h4>${credits(shared, "No shared players in the documented credits")}</div><div class="mf-comparison-columns"><div><h4>${escape(title(a))}</h4><p class="mf-comparison-date">${escape(dateLabel(a))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyA, "All documented players are shared")}</div><div><h4>${escape(title(b))}</h4><p class="mf-comparison-date">${escape(dateLabel(b))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyB, "All documented players are shared")}</div></div><p class="mf-note">${a.personnelComplete && b.personnelComplete ? "Compared from the documented performer credits for these two recordings." : "Personnel credits are incomplete; missing names do not establish that a musician was absent."}</p></aside>`;
+      const complete = a.personnelComplete && b.personnelComplete;
+      return `<aside class="mf-comparison"><div class="mf-comparison-heading"><div><span class="mf-kicker">LINEUP COMPARISON</span><h3>${complete ? "Same music. Who changes?" : "Compare documented track credits"}</h3></div><button type="button" class="mf-close" data-mf-action="clear-compare" aria-label="Clear comparison">×</button></div><div class="mf-shared"><h4>${complete ? "Shared players" : "Credited on both tracks"} <span>${shared.length}</span></h4>${credits(shared, "No shared players in the documented credits")}</div><div class="mf-comparison-columns"><div><h4>${escape(title(a))}</h4><p class="mf-comparison-date">${escape(dateLabel(a))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyA, "All documented players are shared")}</div><div><h4>${escape(title(b))}</h4><p class="mf-comparison-date">${escape(dateLabel(b))}</p><span class="mf-credit-label">Only in these credits</span>${credits(onlyB, "All documented players are shared")}</div></div><p class="mf-note">${complete ? "Compared from the documented performer credits for these two recordings." : "Personnel credits are incomplete. Either recording may have additional players."}</p></aside>`;
     }
     function compilationAppearances(song, versions) {
       const included = new Set(versions.map(t => t.id));
       const rows = list(song.compilationAppearances).filter(row => included.has(row.recording.id));
       if (!rows.length) return "";
-      return `<details class="mf-appearances"><summary>Compilation appearances · ${rows.length}</summary><p>These releases include a recording listed above.</p>${rows.map(row => `<div>${pivot(row.release)} <small>${escape([year(row.release.date), versionArtists(row.recording)].filter(Boolean).join(" · "))}</small>${evidenceButton(row.evidence)}</div>`).join("")}</details>`;
+      return `<details class="mf-appearances"><summary>Compilation appearances · ${rows.length}</summary><p>These releases include a recording listed above.</p>${rows.map(row => `<div>${pivot(releaseLink(row.recording, row.release))} <small>${escape([year(releaseLink(row.recording, row.release).date), versionArtists(row.recording)].filter(Boolean).join(" · "))}</small>${evidenceButton(row.evidence)}</div>`).join("")}</details>`;
     }
     function contextualVersions(song) {
       const rows = list(song.relatedRecordings).filter(item => state.scope !== "band" || !state.bandId ||
         [...list(item.bands), ...list(item.releaseArtists)].some(artist => idOf(artist) === state.bandId))
         .filter(matchesRole).filter(matchesPeriod);
       if (!rows.length) return "";
-      return `<section class="mf-contextual-versions"><h2>Possible related recordings · ${rows.length}</h2><p class="mf-note">These recordings have the same title and source-backed artist context, with one plausible linked composition family. They have no composition link and are excluded from the linked version count. Performance identity remains unconfirmed.</p>${rows.map(item => `<article class="mf-version"><div>${pivot(item, `<strong>${escape(nameOf(item))}</strong> ↗`)}${item.alternativeEditionOf ? `<p class="mf-probable">Possible alternate edition identity · ${pivot(get(item.alternativeEditionOf), "Compare linked recording")}. Matching release family, track position and length do not prove the same recording.</p>` : `<p class="mf-probable">Possible version · composition not linked</p>`}<p>${escape([versionArtists(item), dateLabel(item)].filter(Boolean).join(" · "))}</p><div>${list(item.albums).map(album => pivot(album)).join(" · ")}</div>${exactPlayback(item)}${evidenceButton(item.contextEvidence, "Context sources")}</div></article>`).join("")}</section>`;
+      return `<section class="mf-contextual-versions"><h2>Possible related recordings · ${rows.length}</h2><p class="mf-note">These recordings have the same title and source-backed artist context, with one plausible linked composition family. They have no composition link and are excluded from the linked version count. Performance identity remains unconfirmed.</p>${rows.map(item => `<article class="mf-version"><div>${pivot(item, `<strong>${escape(nameOf(item))}</strong> ↗`)}${item.alternativeEditionOf ? `<p class="mf-probable">Possible alternate edition identity · ${pivot(get(item.alternativeEditionOf), "Compare linked recording")}. Matching release family, track position and length do not prove the same recording.</p>` : `<p class="mf-probable">Possible version · composition not linked</p>`}<p>${escape([versionArtists(item), dateLabel(item)].filter(Boolean).join(" · "))}</p><div>${list(item.albums).map(album => pivot(releaseLink(item, album))).join(" · ")}</div>${exactPlayback(item)}${evidenceButton(item.contextEvidence, "Context sources")}</div></article>`).join("")}</section>`;
     }
     function timelineCover(item) {
       const album = representativeRelease(item);
@@ -1023,7 +1049,12 @@
       const interpretations = list(song.interpretations)
         .filter(matchesRole)
         .filter(matchesPeriod);
-      if (!state.compare && interpretations.length === 2) {
+      const groups = comparableGroups(interpretations);
+      // Two editions of one track cannot establish a lineup change.
+      const selected = !state.compareTo && groups.find(group => group.some(t => t.id === state.compare));
+      const allowCompare = item => groups.length > 1 &&
+        (!selected || item.id === state.compare || !selected.includes(item));
+      if (!state.compare && interpretations.length === 2 && groups.length === 2) {
         state.compare = idOf(interpretations[0]);
         state.compareTo = idOf(interpretations[1]);
       }
@@ -1031,7 +1062,7 @@
       const scope = song.includesEditionListings
         ? `<p class="mf-note">Showing ${interpretations.length} of ${total} catalog listings. Different editions can contain the same performance. ${interpretations.length < total ? versionsLink(song.entity) : ""}</p>`
         : interpretations.length < total ? `<p class="mf-note">Showing ${interpretations.length} of ${total} linked recordings in this view. ${versionsLink(song.entity)}</p>` : `<p class="mf-note">All ${total} linked recordings in this archive. Repeated edition placements count once.</p>`;
-      return `${filters(false)}${scope}${sectionHeading("The life of a song", "Versions run from earliest documented session to latest. Where session dates are unknown, release dates are labeled.", interpretations.length)}${list(song.allInterpretations || song.interpretations).some((item) => item.workMatch?.matchStatus === "inferred") ? `<p class="mf-note mf-inference-note">Includes probable composition matches, labeled beside their recordings. Source-scoped composition identities remain separate.</p>` : ""}${list(song.writers).length ? `<div class="mf-composition-writers"><span class="mf-credit-label">Written by</span>${credits(song.writers)}</div>` : ""}${comparePanel(interpretations)}<div class="mf-versions" data-composition-id="${escape(state.id)}">${interpretations.map((item, i) => `<div class="mf-version"><div class="mf-version-year">${timelineCover(item)}<strong>${year(item.date) || "?"}</strong><span>${item.dateBasis === "session" ? "SESSION" : item.dateBasis === "release" ? "RELEASE" : "UNDATED"}</span></div>${songRow(item, i, true)}</div>`).join("") || empty("No versions in this view", "Choose all artists or clear the credit filter to widen the map.")}</div>${compilationAppearances(song, interpretations)}${contextualVersions(song)}`;
+      return `${filters(false)}${scope}${sectionHeading("The life of a song", "Versions run from earliest documented session to latest. Where session dates are unknown, release dates are labeled.", interpretations.length)}${list(song.allInterpretations || song.interpretations).some((item) => item.workMatch?.matchStatus === "inferred") ? `<p class="mf-note mf-inference-note">Includes probable composition matches, labeled beside their recordings. Source-scoped composition identities remain separate.</p>` : ""}${list(song.writers).length ? `<div class="mf-composition-writers"><span class="mf-credit-label">Written by</span>${credits(song.writers)}</div>` : ""}${groups.length > 1 ? comparePanel(interpretations) : ""}<div class="mf-versions" data-composition-id="${escape(state.id)}">${interpretations.map((item, i) => `<div class="mf-version"><div class="mf-version-year">${timelineCover(item)}<strong>${year(item.date) || "?"}</strong><span>${item.dateBasis === "session" ? "SESSION" : item.dateBasis === "release" ? "RELEASE" : "UNDATED"}</span></div>${songRow(item, i, true, null, allowCompare(item))}</div>`).join("") || empty("No versions in this view", "Choose all artists or clear the credit filter to widen the map.")}</div>${compilationAppearances(song, interpretations)}${contextualVersions(song)}`;
     }
     function pairPanel() {
       if (
@@ -1311,7 +1342,7 @@
       ].some((key) => key in settings);
       state = normalState(state.id, {
         ...state,
-        ...(changesSet ? { mapLeft: 0, mapRight: 0 } : {}),
+        ...(changesSet ? { mapLeft: 0, mapRight: 0, compare: "", compareTo: "" } : {}),
         ...settings,
       });
       history.pushState(
@@ -1388,13 +1419,30 @@
           ["release", "release_group"].includes(source?.type) &&
           ["release", "release_group"].includes(target?.type) &&
           index.familyOf(source.id) === index.familyOf(target.id);
+        const viaMember = button.closest?.("[data-suggestion]")?.dataset.member || "";
+        if (isArtistToAlbum && state.role !== "all") {
+          const album = index.album(id);
+          const filter = { role: state.role, personId: source.id };
+          const matches = t => matchesCredit(t, filter);
+          // A role can apply to a bonus track, or only to a particular release.
+          // Never project a release credit onto the tracks in its program.
+          const programs = [album, ...(target.type === "release_group" ? list(album.editions) : [])];
+          const program = programs.find(e => list(e.tracks).some(matches));
+          if (program) return open(program.id, { bandId, viaMember, ...filter });
+          const credited = programs.find(e => {
+            const release = index.album(e.id);
+            return matches({ performers: list(release.releasePerformers),
+              producers: release.releaseProducers, writers: release.releaseWriters });
+          });
+          open(credited?.id || id, { bandId, viaMember });
+          const credits = root.querySelector(".la-credits");
+          if (credits && credited) credits.open = true;
+          return;
+        }
         open(id, {
           bandId,
-          viaMember: button.closest?.("[data-suggestion]")?.dataset.member || "",
-          ...(isArtistToAlbum && state.role !== "all"
-            ? { role: state.role, personId: source.id }
-            : {}),
-          ...(sameAlbum
+          viaMember,
+          ...(sameAlbum && visibleAlbumTracks(index.album(id)).length
             ? {
                 personId: state.personId,
                 role: state.role,

@@ -17,13 +17,7 @@
     return source?.match === "track" && !source.editionMatch && source.streamable !== false;
   };
   const destination = t => inBand(t) ? "band" : t.works.some(w => w.originalArtist) ? "original" : "outside";
-  function release(t) {
-    const album = t.representativeAlbum;
-    const editions = t.releases.filter(r => album && index.familyOf(r.id) === album.id);
-    if (album?.date && editions.length && editions.every(e => e.date && e.date.slice(0,4) > album.date.slice(0,4)))
-      return editions.sort((a,b) => a.date.localeCompare(b.date))[0];
-    return album;
-  }
+  const release = t => index.releaseForRecording?.(t) || t.representativeAlbum;
   const label = t => {
     const a = release(t);
     const source = audio.resolve(t.id);
@@ -99,15 +93,8 @@
     if (!isMember(state.id) || state.pairId || state.lens !== "albums" ||
         state.era !== "all" || state.role !== "all" || state.scope === "band" || state.releaseType !== "album") return "";
     if (starts.has(state.id)) return starts.get(state.id);
-    const credited = (model.recordings || []).map(r => index.track(r.id)).filter(t =>
-      t?.representativeAlbum?.isArtistAlbum && t.performers.some(p => p.id === state.id) && exact(t));
-    const wrote = t => t.writers.some(w => w.id === state.id && w.roles.includes("composer"));
-    const leads = t => t.representativeAlbum.primaryArtists.some(p => p.id === state.id);
-    const choices = [true, false].map(band => {
-      const tracks = credited.filter(t => inBand(t) === band);
-      const track = tracks.find(t => wrote(t) && leads(t)) || tracks.find(wrote) || tracks.find(leads) || tracks[0];
-      if (!track) return "";
-      const credit = (band ? "With The Bad Plus" : "Beyond The Bad Plus") + (wrote(track) ? " · Performer & composer" : " · Performer");
+    const choices = engine.starters(state.id).map(({track, band, composer}) => {
+      const credit = (band ? "With The Bad Plus" : "Beyond The Bad Plus") + (composer ? " · Performer & composer" : " · Performer");
       return tile({track, label:credit});
     }).join("");
     const result = choices ? `<section class="la-start"><h2>Start with ${esc(index.entity(state.id).name)}</h2><div class="la-grid">${choices}</div></section>` : "";
@@ -167,16 +154,17 @@
     if (button?.closest(".la-album-row")) return "album";
     return button?.closest(".mf-center, .mf-recording-details") ? "recording" : "other";
   }
-  function selected(id, button, previous) {
+  function selected(id, button, previous, { sameDestination = false } = {}) {
     const t = index.track(id);
     if (!t || !button || button.closest("#music-player")) return;
     const from = button.matches("[data-version-listen]") ?
       button.closest("[data-composition-id]")?.dataset.compositionId : undefined;
-    if (from && from === lastSelection?.from && lastSelection.id !== id)
+    const different = previous !== id && !sameDestination;
+    if (from && from === lastSelection?.from && lastSelection.id === previous && different)
       analytics.track("version_compared",{origin:"version"});
     lastSelection = {id, from};
-    const followed = pending?.to === id && pending.from !== id && previous !== id;
-    const props = {origin:followed ? "suggestion" : origin(button), different:previous !== id};
+    const followed = pending?.to === id && pending.from !== id && different;
+    const props = {origin:followed ? "suggestion" : origin(button), different};
     if (pending?.to === id) props.reason = pending.reason;
     if (!followed || !analytics.trackOnce("recording_selected", props))
       analytics.track("recording_selected", props);

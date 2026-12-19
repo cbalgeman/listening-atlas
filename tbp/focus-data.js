@@ -341,8 +341,9 @@
       return albumCard(id)?.primaryArtists || [];
     }
     const billing = id => billedArtists(id).map(a => a.name).join(" & ");
+    const official = e => !e.attributes?.status || e.attributes.status === "Official";
     function albumChronology(release, members) {
-      const date = release.date || members.filter(e => !e.attributes?.status || e.attributes.status === "Official")
+      const date = release.date || members.filter(official)
         .map(e => e.date).filter(Boolean).sort()[0];
       if (date) return { date, dateBasis: "release" };
       // Some publisher listings document only the session. Use its year for
@@ -523,7 +524,10 @@
         attrs.recording_date,
         ...dated.map((r) => r.detail.begin),
       ]).sort();
-      const placementDates = releases
+      // Prefer a documented official issue when there is one. A promo may
+      // still be the only dated appearance of a particular recording.
+      const issued = releases.filter(r => official(r) && r.date);
+      const placementDates = (issued.length ? issued : releases)
         .map((release) => release.date)
         .filter(Boolean)
         .sort();
@@ -531,6 +535,12 @@
         placementDates.length ? placementDates : [e.date],
       ).sort();
       const dateValue = sessionDates[0] || releaseDates[0] || null;
+      // Keep album-level windows separate from the date of this take.
+      const sessionSources = [representativeAlbum, ...releases.filter(r => representativeIds.has(r.id))]
+        .filter(r => r?.attributes?.album_session || r?.attributes?.recording_date);
+      const sessions = unique(sessionSources.flatMap(r => [r.attributes.album_session, r.attributes.recording_date]))
+        .filter(s => /^\d{4}(-\d\d){0,2}(\/\d{4}(-\d\d){0,2})?$/.test(s));
+      const albumSession = !sessionDates.length && sessions.length === 1 ? sessions[0] : null;
       const result = {
         ...e,
         entity: e,
@@ -553,6 +563,8 @@
         releaseBands,
         releaseArtists,
         date: dateValue,
+        albumSession,
+        albumSessionEvidence: albumSession ? unique(sessionSources.flatMap(r => r.evidence || [])) : [],
         dateEnd: sessionDates.length
           ? unique(dated.map((r) => r.detail?.end))
               .sort()
@@ -616,21 +628,20 @@
         .sort(orderTracks);
     }
     // Album-level credits are useful context, never a shared-track assertion.
-    // Stay inside the displayed family and use only an actual track placement.
+    // Use the displayed release, including edition-specific credits only when
+    // that edition contains the recording.
     function albumPersonnel(t, preferred) {
       if (!t || t.personnelComplete) return [];
-      const family = preferred ? familyOf(preferred.id) : t.representativeAlbum?.id;
-      if (!family) return [];
+      const release = preferred || album(releaseForRecording(t)?.id);
+      if (!release || ["playlist","compilation","broadcast","bootleg"].includes(release.releaseType)) return [];
+      const family = familyOf(release.id);
+      const placements = new Set(t.releases.filter(r => familyOf(r.id) === family).map(r => r.id));
+      if (!placements.size || (release.selectedEditionId && !placements.has(release.selectedEditionId))) return [];
       const known = new Set(t.performers.map(p => p.id));
-      const editions = t.releases.filter(r => familyOf(r.id) === family);
-      const sources = preferred ? [preferred] : editions.map(r => album(r.id));
-      for (const credit of sources) {
-        if (!credit || ["playlist","compilation","broadcast","bootleg"].includes(credit.releaseType)) continue;
-        const people = credit.releasePerformers.filter(p => p.type === "person" && !known.has(p.id) &&
-          p.credits.some(c => !c.detail?.disc));
-        if (people.length) return people;
-      }
-      return [];
+      return groupedCredits(release.releasePerformers
+        .filter(p => p.type === "person" && !known.has(p.id))
+        .flatMap(p => p.credits.filter(c => !c.detail?.disc &&
+          (c.object === family || (c.object === release.representativeEditionId && placements.has(c.object))))));
     }
     function album(id) {
       const requestedId = id;
@@ -698,6 +709,8 @@
         ...card,
         releasePerformers: groupedCredits(creditTargets
           .flatMap(rid => inc(rid).filter(r => performerRoles.has(r.predicate)))),
+        releaseWriters: groupedCredits(creditTargets
+          .flatMap(rid => inc(rid).filter(r => writerRoles.has(r.predicate)))),
         releaseProducers: groupedCredits(creditTargets
           .flatMap(rid => inc(rid).filter(r => producerRoles.has(r.predicate)))),
         releaseType: releaseType(selectedEdition || card.entity),
@@ -734,6 +747,21 @@
       };
       albumCache.set(requestedId, result);
       return result;
+    }
+    // A family link is useful only if its selected program contains this ID.
+    // A same-year bonus track can have the same title as a different take.
+    function releaseForRecording(recording, family) {
+      const t = track(typeof recording === "string" ? recording : recording?.id);
+      const fid = familyOf((typeof family === "string" ? family : family?.id) || t?.representativeAlbum?.id);
+      const card = t?.albums.find(a => a.id === fid);
+      if (!card) return null;
+      const program = album(fid);
+      const placements = t.releases.filter(r => familyOf(r.id) === fid);
+      const later = card.date && placements.every(r => r.date && r.date.slice(0,4) > card.date.slice(0,4));
+      if (!later && program.tracks.some(row => row.id === t.id)) return card;
+      const edition = program.editions.find(e => e.tracks.some(row => row.id === t.id));
+      // Sourced appearances without track numbers are listed separately.
+      return edition?.entity || (program.unpositioned.some(row => row.id === t.id) ? card : placements[0]);
     }
     const inBand = (t, bandId) =>
       !bandId || bandId === "all" || t.bands.some((b) => b.id === bandId);
@@ -1295,9 +1323,20 @@
         for (const r of inc(e.id, "has_track")) names.add(get(r.subject)?.name);
       }
       const documented = e.type === "recording" && out(e.id,"performance_of").some(r => relationMatchStatus(r) === "documented");
-      const date = release && e.id === familyOf(e.id) ? albumCard(e.id)?.date :
-        e.type === "recording" ? track(e.id)?.date : e.date;
-      const fields = { title, aliases, documented, text: fold([title, ...aliases, e.description, date, ...names].join(" ")) };
+      // The year filter and free-text search share a date set. A recording
+      // inherits only its own placements, never the dates of sibling editions.
+      const recording = e.type === "recording" ? track(e.id) : null;
+      const dates = recording ? [
+          recording.date, ...recording.sessionDates, recording.dateEnd,
+          ...recording.releases.filter(official).map(r => r.date),
+          !recording.releases.some(r => r.date) ? recording.releaseDate : null,
+        ] :
+        release && e.id === familyOf(e.id) ? [
+          albumCard(e.id)?.date, e.attributes?.original_release_year,
+          ...cards(releaseIds(e.id)).filter(official).map(r => r.date),
+        ] : [e.date];
+      const years = unique(dates.map(date => /^\d{4}/.exec(date)?.[0]));
+      const fields = { title, aliases, documented, years, text: fold([title, ...aliases, e.description, ...dates, ...names].join(" ")) };
       lookup.set(e.id, fields);
       return fields;
     }
@@ -1345,6 +1384,10 @@
       entities,
       relations,
       search,
+      matchesYear: (value, year) => {
+        const entity = get(typeof value === "string" ? value : value?.id);
+        return !!entity && searchFields(entity).years.includes(String(year));
+      },
       matchesQuery: (e, query, extra) => {
         const text = searchFields(e).text + " " + fold(extra);
         return fold(query).split(" ").every(w => text.includes(w));
@@ -1352,6 +1395,7 @@
       focus,
       album,
       albumCard,
+      releaseForRecording,
       track,
       song,
       compositionIds: id => [...compositionGroup([id]).keys()].sort(),

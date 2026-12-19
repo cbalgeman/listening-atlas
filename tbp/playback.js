@@ -557,7 +557,7 @@
     // Historic manual Apple entries carry the storefront in the URL only.
     const market = source.storefront || (source.provider === "apple" &&
       /^https:\/\/music\.apple\.com\/([a-z]{2})\//.exec(source.url || "")?.[1]);
-    return `${source.provider}:${market || ""}:${source.providerId}`;
+    return `${source.provider}:${String(market || "").toLowerCase()}:${source.providerId}`;
   };
   const providers = new Set(["apple", "spotify", "bandcamp"]);
   const preferenceKey = "musical-dna-listening-provider";
@@ -571,6 +571,7 @@
     // Refresh labels without touching the active provider iframe or route.
     root.document?.querySelectorAll?.("[data-music-control]").forEach((element) => { element.outerHTML = control(element.dataset.musicControl); });
     root.document?.querySelectorAll?.("[data-music-preference]").forEach((element) => { element.value = value; });
+    syncComposition();
     return true;
   }
   function bandcampProductURL(value) {
@@ -717,9 +718,11 @@
       const entity = index?.entity(id);
       if (!entity || !["recording", "release", "release_group"].includes(entity.type)) return [];
       const track = entity.type === "recording" ? index.track?.(id) : null;
-      const album = entity.type === "recording" ? track?.albums?.[0] || track?.releases?.[0] : index.albumCard?.(id);
-      const artists = track?.primaryArtists || album?.primaryArtists || [];
-      const term = [artists.map((a) => a.name).join(" "), entity.name, entity.type === "recording" ? album?.name : ""].filter(Boolean).join(" ");
+      const album = track ? index.releaseForRecording?.(track) || track.albums?.[0] || track.releases?.[0] : index.albumCard?.(id);
+      const artistNames = [track?.artists, album && index.billedArtists?.(album.id), album?.primaryArtists, track?.releaseArtists]
+        .map(artists => artists?.map(artist => artist.name).filter(Boolean).join(" "))
+        .find(Boolean);
+      const term = [artistNames, entity.name, track ? album?.name : ""].filter(Boolean).join(" ");
       return [{ provider: "apple", url: `https://music.apple.com/us/search?term=${encodeURIComponent(term)}` }, { provider: "spotify", url: `https://open.spotify.com/search/${encodeURIComponent(term)}` }];
     };
     return resolver;
@@ -727,6 +730,7 @@
   let resolve = () => null,
     host,
     current = null,
+    currentDestination = null,
     currentRecording = null,
     currentCaption = "",
     bound = false,
@@ -738,13 +742,17 @@
       : source.provider === "spotify" ? album ? `Spotify ${source.releaseNoun} player` : "Spotify player"
       : album ? `Listen to ${source.releaseNoun}` : "Listen";
   }
-  function bandcampAccess(source) {
-    // The cross-origin embed cannot tell us whether this browser permits cookies.
-    const url = bandcampProductURL(source.url);
-    const link = url && new URL(url).pathname.startsWith(`/${source.kind}/`)
-      ? `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">Open ${escape(source.kind)} on Bandcamp ↗</a>`
-      : "";
-    return `<div class="music-bandcamp-access"><span>Private tabs may block cookies this player needs.</span>${link}</div>`;
+  function playerDestination(source) {
+    const service = providerName(source);
+    if (source.provider === "bandcamp") {
+      const url = bandcampProductURL(source.url);
+      if (!url || !new URL(url).pathname.startsWith(`/${source.kind}/`)) return null;
+      return { url, label: `Open ${source.kind} on ${service}` };
+    }
+    const target = providerURL(source.url, source.provider, source.kind);
+    if (!target) return null;
+    const scope = source.match === "album" ? ` ${source.releaseNoun}` : "";
+    return { url: target.url, label: `Open${scope} in ${service}` };
   }
   function serviceOptions(id, active, tracksOnly = false) {
     const values = (resolve.choices?.(id) || []).filter(s => !tracksOnly || s.match === "track");
@@ -775,14 +783,23 @@
   function preferenceControl() {
     return `<label class="music-player-preference">Preferred service for next selections<select data-music-preference aria-label="Preferred listening service"><option value="">Artist streams first</option>${["bandcamp", "apple", "spotify"].map((provider) => `<option value="${provider}"${getPreference() === provider ? " selected" : ""}>${providerName({ provider })}</option>`).join("")}</select><small>Remembered on this device. Exact recordings come first.</small></label>`;
   }
-  function compositionState() {
+  function listenSource(id, selected, gesture) {
+    const source = resolve(id, selected);
+    // Every Listen gesture, including a queue step, follows the same service rules.
+    if (!gesture || selected || getPreference() || source?.match !== "track") return source;
+    return resolve.choices(id).find(choice => choice.match === "track" && choice.streamable !== false
+      && scopeRank(choice) === scopeRank(source) && choice.previewUrl) || source;
+  }
+  function compositionState(trigger = returnFocus) {
     // A filtered timeline or the home listening feature owns the queue.
     // Map controls duplicate recordings and never establish a stale queue.
+    const local = "details[open] [data-local-versions][data-composition-id]";
     const timeline = root.document?.querySelector?.(".mf-versions[data-composition-id]")
       || root.document?.querySelector?.(".at-tracks[data-composition-id]")
-      || root.document?.querySelector?.("details[open] [data-local-versions][data-composition-id]");
+      || (trigger?.isConnected !== false && trigger?.closest?.(local))
+      || root.document?.querySelector?.(local);
     const compositionId = timeline?.dataset?.compositionId;
-    if (!compositionId) return { buttons: [], queue: [], compositionId: null };
+    if (!compositionId) return { buttons: [], queue: [], keysById: new Map(), compositionId: null };
     const map = Array.from(root.document?.querySelectorAll?.(".mf-map[data-composition-id]") || [])
       .find(element => element.dataset.compositionId === compositionId);
     const selector = "[data-version-listen][data-music-listen]";
@@ -790,27 +807,38 @@
     const mapButtons = Array.from(map?.querySelectorAll?.(selector) || []);
     const buttons = [...timelineButtons, ...mapButtons];
     const queue = [];
-    const seen = new Set();
-    for (const button of buttons) {
-      const id = button.dataset.musicListen;
-      if (seen.has(id) || resolve(id)?.match !== "track") continue;
-      seen.add(id);
-      queue.push(button);
+    const seen = new Set(), keysById = new Map();
+    for (const button of timelineButtons) {
+      const { musicListen: id, musicSource: selected } = button.dataset;
+      const source = listenSource(id, selected, true);
+      if (source?.match !== "track") continue;
+      const key = sourceKey(source);
+      keysById.set(id, key);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queue.push({ button, key });
     }
-    const original = buttons.find(button => button.hasAttribute?.("data-original-version"))
+    const original = timelineButtons.find(button => button.hasAttribute?.("data-original-version"))
       || mapButtons.find(button => button.closest?.(".mf-center"));
-    const originalIndex = original ? queue.findIndex(button => button.dataset.musicListen === original.dataset.musicListen) : -1;
+    const originalKey = keysById.get(original?.dataset.musicListen);
+    const originalIndex = queue.findIndex(entry => entry.key === originalKey);
     if (originalIndex > 0) queue.unshift(...queue.splice(originalIndex, 1));
-    return { buttons, queue, compositionId };
+    return { buttons, queue, keysById, compositionId };
   }
-  function versionButtons() { return compositionState().queue; }
+  function activeQueue(state) {
+    const anchor = state.keysById.get(currentRecording);
+    // An explicit service choice can use a destination another listing opens by default.
+    const queue = state.queue.filter(entry => entry.key === anchor || entry.key !== currentDestination);
+    return { queue, index: queue.findIndex(entry => entry.key === anchor) };
+  }
   function syncComposition() {
     if (!host) return;
-    const { buttons, queue, compositionId } = compositionState();
-    const index = queue.findIndex(button => button.dataset.musicListen === currentRecording);
+    const state = compositionState();
+    const { queue, index } = activeQueue(state);
+    const { buttons, compositionId } = state;
     host.setAttribute("data-in-composition", String(Boolean(compositionId)));
     for (const button of buttons) {
-      button.setAttribute("aria-pressed", String(index >= 0 && button.dataset.musicListen === currentRecording));
+      button.setAttribute("aria-pressed", String(button.dataset.musicListen === currentRecording));
     }
     const steps = host.querySelector(".music-version-steps");
     if (steps) steps.hidden = index < 0 || queue.length < 2;
@@ -833,13 +861,14 @@
     root.document.body.classList.remove("music-player-minimized");
     minimized = false;
     current = null;
+    currentDestination = null;
     currentRecording = null;
     currentCaption = "";
     syncComposition();
     root.AtlasListening?.refresh();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     else {
-      const replacement = versionButtons().find(button => button.dataset.musicListen === returnFocus?.dataset?.musicListen);
+      const replacement = compositionState().buttons.find(button => button.dataset.musicListen === returnFocus?.dataset?.musicListen);
       (replacement || root.document.querySelector("#focus-stage h1, #content h1, #content h2, main"))?.focus?.({ preventScroll: true });
     }
   }
@@ -862,14 +891,15 @@
     else root.document.body.classList.remove("music-player-minimized");
   }
   function revealCompositionControls(trigger, keyboard) {
-    const { buttons, compositionId } = compositionState();
+    const { buttons, compositionId } = compositionState(trigger);
     if (!compositionId || !buttons.includes(trigger)) return;
     const selection = current;
+    const recording = currentRecording;
     const frame = host.querySelector("iframe") || host.querySelector("audio");
     const reveal = () => {
       // A rerender, navigation or another selection cancels this user gesture.
-      if (host.hidden || minimized || current !== selection || (host.querySelector("iframe") || host.querySelector("audio")) !== frame
-        || trigger.isConnected === false || compositionState().compositionId !== compositionId) return;
+      if (host.hidden || minimized || current !== selection || currentRecording !== recording || (host.querySelector("iframe") || host.querySelector("audio")) !== frame
+        || trigger.isConnected === false || !compositionState().buttons.includes(trigger)) return;
       if (keyboard && root.document.activeElement === trigger) frame?.focus?.({ preventScroll: true });
     };
     if (typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(reveal);
@@ -890,19 +920,28 @@
       else failed();
     });
   }
-  function open(id, trigger, selected, options = {}) {
-    let source = resolve(id, selected);
-    if (!source || !host) return;
-    const inlineButton = compositionState().buttons.find(button => button.dataset.musicListen === id);
-    // Start from any explicit Listen gesture, including the artist, album and saved lists.
-    // Explicit service choices still take priority, including saved preferences.
-    if (trigger && !selected && !getPreference() && source.match === "track") {
-      const sample = resolve.choices(id).find(choice => choice.match === "track"
-        && scopeRank(choice) === scopeRank(source) && choice.previewUrl);
-      if (sample) source = sample;
+  function retryPlayer() {
+    const frame = host.querySelector("iframe");
+    if (frame) {
+      // Reassign the provider URL only on an explicit retry. The dock and its controls stay mounted.
+      frame.src = frame.src;
+      return;
     }
-    const selectionKey = `${id}|${source.key || sourceKey(source)}`;
-    const preview = Boolean(source.previewUrl && source.match === "track" && !options.fullPlayer
+    const audio = host.querySelector("audio");
+    if (audio) {
+      host.querySelector("[data-preview-status]").textContent = "";
+      audio.load();
+      startPreview();
+    }
+  }
+  function open(id, trigger, selected, options = {}) {
+    const source = listenSource(id, selected, Boolean(trigger));
+    if (!source || !host) return;
+    const inlineButton = compositionState(trigger).buttons.find(button => button.dataset.musicListen === id);
+    const destination = source.match === "track" ? sourceKey(source) : null;
+    const selectionKey = destination ? `track|${destination}` : `album|${id}|${sourceKey(source)}`;
+    const keepFullPlayer = !selected && current === selectionKey + "|provider";
+    const preview = Boolean(source.previewUrl && source.match === "track" && !options.fullPlayer && !keepFullPlayer
       && (trigger || current === selectionKey + "|preview"));
     const playerTrigger = Boolean(trigger && host.contains(trigger));
     // Retain the exact map/timeline trigger, including when duplicate controls
@@ -918,7 +957,11 @@
       : `${source.title}${!caption && source.albumTitle ? " · " + source.albumTitle : ""}`;
     const selection = `${selectionKey}|${preview ? "preview" : "provider"}`;
     currentCaption = caption;
+    const direct = playerDestination(source);
     const previousId = currentRecording;
+    const sameDestination = destination !== null && destination === currentDestination;
+    currentDestination = destination;
+    currentRecording = source.match === "track" ? id : null;
     if (current === selection) {
       if (preview && trigger) startPreview();
       const captionLine = host.querySelector(".music-recording-caption");
@@ -928,14 +971,17 @@
       }
       const title = host.querySelector("#music-player-title");
       if (title) title.textContent = subtitle;
+      const link = host.querySelector("[data-music-destination]");
+      if (link && direct) link.href = direct.url;
+      if (previousId !== id) updateListingOptions(id, source, Boolean(inlineButton));
       minimize(false);
-      if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId);
+      if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId, { sameDestination });
+      syncComposition();
       if (!inlineButton) host.querySelector("[data-music-close]")?.focus();
       if (options.reveal) revealCompositionControls(trigger, options.keyboard);
       return;
     }
     current = selection;
-    currentRecording = source.match === "track" ? id : null;
     const provider = preview ? "Apple Music preview" : providerName(source);
     const limits = (source.editionNote ? source.editionNote + " " : "") + (
       source.provider === "apple"
@@ -944,16 +990,23 @@
           ? `${source.catalogLinked ? "Catalog-linked player. " : ""}Spotify service playback may be a preview. Spotify controls sign-in, subscription and regional availability.`
           : "Official stream when available. Bandcamp controls access and replay limits.");
     const media = preview
-      ? `<audio id="music-player-embed" controls preload="none" aria-label="Apple Music preview of ${escape(source.title)}" src="${escape(source.previewUrl)}"></audio><div class="music-preview-info"><a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">Listen on Apple Music ↗</a><button type="button" data-music-listen="${escape(id)}" data-music-source="${escape(source.key)}" data-full-player>Open full player</button><span role="status" data-preview-status></span></div>`
+      ? `<audio id="music-player-embed" controls preload="none" aria-label="Apple Music preview of ${escape(source.title)}" src="${escape(source.previewUrl)}"></audio><span class="music-preview-status" role="status" data-preview-status></span>`
       : `<iframe id="music-player-embed" class="${source.provider}-${source.kind}" title="${escape(provider + " player: " + source.title)}" src="${escape(embedURL(source))}" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" referrerpolicy="strict-origin-when-cross-origin" loading="eager"></iframe>`;
-    const access = source.provider === "bandcamp" ? bandcampAccess(source) : "";
-    const externalLink = source.provider === "bandcamp" ? "" :
-      `<a href="${escape(source.url)}" target="_blank" rel="noopener noreferrer">Open in ${providerName(source)} ↗</a>`;
+    // Cross-origin embeds cannot report whether the browser permitted playback.
+    const access = source.provider === "bandcamp"
+      ? '<p class="music-bandcamp-access">Private tabs may block cookies this player needs.</p>' : "";
+    const externalLink = direct
+      ? `<a data-music-destination href="${escape(direct.url)}" target="_blank" rel="noopener noreferrer">${escape(direct.label)} ↗</a>`
+      : "";
+    const fullPlayer = preview
+      ? `<button type="button" data-music-listen="${escape(id)}" data-music-source="${escape(source.key)}" data-full-player>Open full player</button>`
+      : "";
+    const recovery = `<div class="music-player-recovery">${externalLink}<button type="button" data-music-retry aria-controls="music-player-embed">Retry player</button>${fullPlayer}</div>`;
     releasePreview();
-    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${access}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<div class="music-player-bottom"><span>${escape(limits)}</span>${externalLink}</div></details>`;
+    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${recovery}${access}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<p class="music-player-bottom">${escape(limits)}</p></details>`;
     host.insertAdjacentHTML?.("afterbegin", '<nav class="music-version-steps" aria-label="Switch recordings" hidden><button type="button" data-version-step="-1" aria-label="Previous recording">← Previous</button><button type="button" data-version-step="1" aria-label="Next recording">Next →</button></nav>');
     host.hidden = false;
-    if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId);
+    if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId, { sameDestination });
     else root.AtlasListening?.refresh();
     if (preview && trigger) startPreview();
     syncComposition();
@@ -964,6 +1017,16 @@
     if (playerTrigger) host.querySelector(".music-player-options > summary")?.focus({ preventScroll: true });
     else if (!inlineButton && !trigger?.matches?.(".la-play")) host.querySelector("[data-music-close]")?.focus({preventScroll:true});
     if (options.reveal) revealCompositionControls(trigger, options.keyboard);
+  }
+  function updateListingOptions(id, source, tracksOnly) {
+    const fullPlayer = host.querySelector("[data-full-player]");
+    if (fullPlayer?.dataset) fullPlayer.dataset.musicListen = id;
+    const services = host.querySelector(".music-player-services");
+    if (!services?.parentElement) return;
+    services.innerHTML = serviceOptions(id, source, tracksOnly);
+    const support = services.parentElement.querySelector(".music-player-support");
+    if (support) support.outerHTML = supportControl(id);
+    else services.insertAdjacentHTML("afterend", supportControl(id));
   }
   function init(index) {
     resolve = createResolver(index);
@@ -976,12 +1039,11 @@
       const step = event.target.closest?.("[data-version-step]");
       if (step) {
         event.preventDefault();
-        const buttons = versionButtons();
-        const from = buttons.findIndex(button => button.dataset.musicListen === currentRecording);
-        if (from >= 0 && buttons.length > 1) {
+        const { queue, index } = activeQueue(compositionState());
+        if (index >= 0 && queue.length > 1) {
           const offset = Number(step.dataset.versionStep);
-          const next = buttons[(from + offset + buttons.length) % buttons.length];
-          open(next.dataset.musicListen, next);
+          const { button } = queue[(index + offset + queue.length) % queue.length];
+          open(button.dataset.musicListen, button, button.dataset.musicSource);
           host.querySelector(`[data-version-step="${offset}"]`)?.focus({preventScroll:true});
         }
         return;
@@ -996,6 +1058,12 @@
       if (minimizeButton) {
         event.preventDefault();
         minimize();
+        return;
+      }
+      const retryButton = event.target.closest?.("[data-music-retry]");
+      if (retryButton && host?.contains(retryButton)) {
+        event.preventDefault();
+        retryPlayer();
         return;
       }
       const button = event.target.closest?.("[data-music-listen]");

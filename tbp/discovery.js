@@ -16,8 +16,10 @@
     const profiles = new Map();
     // A placement-only credit (e.g. Kerosene II) can exclude a repeat
     // writer, but cannot establish a composer for every edition.
-    const placementWriters = new Map();
+    const placementWriters = new Map(), memberRecordings = new Set();
     for (const rel of index.relations) {
+      if (members.has(rel.subject) && index.entity(rel.object)?.type === "recording")
+        memberRecordings.add(rel.object);
       if (rel.predicate !== "has_track" || !rel.detail?.placement_writers?.length) continue;
       if (!placementWriters.has(rel.object)) placementWriters.set(rel.object, new Set());
       for (const person of rel.detail.placement_writers) placementWriters.get(rel.object).add(person);
@@ -47,14 +49,66 @@
     function pool() {
       if (!performances) {
         performances = [];
-        for (const e of index.entities.values()) {
-          if (e.type !== "recording" || !index.track(e.id).performers.some(p => members.has(p.id))) continue;
-          const row = profile(e.id);
+        for (const id of memberRecordings) {
+          if (!index.track(id)?.performers.some(p => members.has(p.id))) continue;
+          const row = profile(id);
           if (row.exact && row.album.isArtistAlbum && index.billedArtists(row.album.id).length)
             performances.push(row);
         }
       }
       return performances;
+    }
+
+    // Choose for the whole roster, independently of the order people visit
+    // artist pages. Never trade a stronger writing/billing credit for variety.
+    let starts;
+    function starters(member) {
+      if (!members.has(member)) return [];
+      if (starts) return starts.get(member);
+      const ids = [...members.keys()].sort();
+      starts = new Map(ids.map(id => [id, []]));
+      for (const band of [true, false]) {
+        const choices = new Map();
+        for (const id of ids) {
+          const rows = pool().filter(row => row.band === band && row.players.includes(id))
+            .map(row => ({
+              row,
+              score: 2 * Number(row.composers.includes(id)) +
+                Number(row.album.primaryArtists.some(p => p.id === id)),
+              tie: hash(id + "|" + row.track.id),
+            }))
+            .sort((a,b) => b.score - a.score || a.tie - b.tie ||
+              a.row.track.id.localeCompare(b.row.track.id));
+          const albums = new Map();
+          for (const {row, score} of rows) {
+            if (score !== rows[0].score) break;
+            if (!albums.has(row.album.id)) albums.set(row.album.id, row);
+          }
+          choices.set(id, albums);
+        }
+        // Reassign an equally good pick if it frees a project for someone
+        // with fewer choices. Two sole composer credits can share an album.
+        const owner = new Map(), picks = new Map();
+        function assign(id, seen) {
+          for (const [album, row] of choices.get(id)) {
+            if (seen.has(album)) continue;
+            seen.add(album);
+            if (owner.has(album) && !assign(owner.get(album), seen)) continue;
+            owner.set(album, id);
+            picks.set(id, row);
+            return true;
+          }
+          return false;
+        }
+        for (const id of ids) assign(id, new Set());
+        for (const id of ids) {
+          const row = picks.get(id) || choices.get(id).values().next().value;
+          if (row) starts.get(id).push({
+            track: row.track, band, composer: row.composers.includes(id),
+          });
+        }
+      }
+      return starts.get(member);
     }
 
     function suggest(id, { recent = [], member, offset = 0, comparing = false } = {}) {
@@ -150,7 +204,7 @@
         if (!picks.length || page >= offset) return picks;
       }
     }
-    return { suggest };
+    return { suggest, starters };
   }
 
   root.AtlasDiscovery = { create };
