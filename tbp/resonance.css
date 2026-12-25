@@ -1,0 +1,49 @@
+/* Colored strands and album jackets are echoes of the selection, never hit targets. */
+.ar-hero {
+  display:flex; align-items:center; gap:clamp(16px,3vw,40px); position:relative;
+  isolation:isolate; overflow:hidden; padding:clamp(18px,2vw,32px) clamp(16px,4vw,56px);
+  color:#fff8e6; background:#121f1c; border-radius:14px; margin:4px 0 18px;
+  background:radial-gradient(ellipse at 10% 100%,color-mix(in srgb,var(--ar-ink) 25%,#112823),transparent 70%),#101c1b;
+}
+.ar-waves { position:absolute; inset:0; width:100%; height:100%; z-index:-1; fill:none;
+  stroke:var(--ar-ink); stroke-width:.74; opacity:.42; stroke-dasharray:1; mask-image:linear-gradient(95deg,#000,transparent 30%,#000 96%) }
+.ar-hero h1 { margin:5px 0; line-height:1; color:inherit; font:normal clamp(32px,5vw,68px)/1 var(--serif);
+  letter-spacing:-.045em; overflow-wrap:anywhere }
+.ar-hero span { font:14px/1.4 var(--sans); color:#e6e8d9 }
+.ar-hero [data-mf-action=career] { font:600 14px var(--sans); color:var(--ar-ink); min-height:40px;
+  border:none; background:none; padding:0; display:inline-block; margin-right:12px }
+.ar-hero span + [data-mf-action=career] { margin-left:12px }
+.ar-hero [data-mf-action=career]:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:4px }
+.ar-hero .ar-kind { font:600 11px/1.5 var(--mono); text-transform:uppercase; letter-spacing:.1em; color:var(--ar-ink) }
+.ar-mark { flex:none; position:relative; width:clamp(78px,19vw,132px); aspect-ratio:1; border-radius:50%; overflow:hidden; background:#101414 }
+.ar-mark :is(img,svg) { position:absolute; inset:0; width:100%; height:100% }
+.ar-mark img { opacity:.51 }
+.mf-center .ar-jacket { display:block; width:min(86%,150px); border:0; padding:0; background:none; margin:0 auto 14px }
+.ar-jacket .mf-focus-sleeve { width:100%; transform:none }
+.la-record { position:relative; isolation:isolate }
+.ar-wash { position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:.26; overflow:hidden;
+  mask-image:radial-gradient(ellipse closest-side,#000,transparent); transform:scale(1.25,1) }
+.la-record .ar-wash { width:65%; transform:none; left:0; mask-image:radial-gradient(ellipse at 20% 50%,#000,transparent 67%) }
+.ar-wash img { width:100%; height:100%; object-fit:cover; filter:blur(25px) saturate(1.3) }
+.ar-flight,.ar-beam { position:fixed; pointer-events:none; z-index:34; transform-origin:0 0 }
+.ar-flight :is(.sleeve,.mf-sleeve) { display:block; width:100%; height:100%; max-width:none; border-radius:3px; box-shadow:0 10px 24px #17242042; transform:none }
+.ar-beam { inset:0; width:100%; height:100%; overflow:hidden; fill:none; stroke-dasharray:.34 1; stroke-linecap:round; filter:drop-shadow(0 1px 1px #143c3566) }
+button.la-title,.at-tracks a:has(.ar-home-art) { display:flex; align-items:center; text-align:left }
+.at-tracks .sleeve.ar-home-art { width:36px; height:36px; margin-right:10px; flex:none; border-radius:2px }
+.ar-home-art .sleeve-type { font-size:7px; padding:2px; line-height:1.1 }
+@media (max-width:540px) {
+  .ar-hero { gap:14px; padding:14px; margin-bottom:10px }
+  .ar-hero h1 { font-size:clamp(28px,7.5vw,38px) }
+  .ar-hero span { font-size:12px }
+  .at-tracks .sleeve.ar-home-art { width:30px; height:30px; margin-right:7px }
+   .mf-center .ar-jacket { width:100px }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .ar-wash { animation:ar-settle .55s ease-out }
+  @keyframes ar-settle { from { opacity:0 } }
+}
+@media (prefers-reduced-motion:reduce) { .ar-flight,.ar-beam { display:none } }
+
+.at-list .sleeve.ar-studio-art { width:34px; height:34px; border-radius:2px; flex:none }
+.ar-studio-art .sleeve-type { font-size:7px; line-height:1; padding:2px }
+@media (max-width:390px) { .at-list a:has(.ar-studio-art) { gap:8px } }

@@ -910,15 +910,15 @@
       writerRoles.has(r.predicate) || producerRoles.has(r.predicate) ||
       artistRoles.has(r.predicate);
     // Join exact credited targets only: sibling editions never establish a collaboration.
-    function sharedReleaseCredits(a, b, options = {}) {
-      return unique(out(a).filter(r => musicalCredit(r) &&
+    function sharedReleaseCredits(ids, options = {}, accepts = musicalCredit) {
+      return unique(out(ids[0]).filter(r => accepts(r) &&
         ["release", "release_group"].includes(get(r.object)?.type)).map(r => r.object))
         .filter(rid => allowed(get(rid)) &&
           (!options.bandId || options.bandId === "all" ||
             inc(rid, "primary_artist").some(r => r.subject === options.bandId)))
         .map(rid => {
-          const rows = inc(rid).filter(r => [a, b].includes(r.subject) && musicalCredit(r));
-          if (![a, b].every(pid => rows.some(r => r.subject === pid))) return null;
+          const rows = inc(rid).filter(r => ids.includes(r.subject) && accepts(r));
+          if (!ids.every(pid => rows.some(r => r.subject === pid))) return null;
           const release = get(rid);
           return { ...release, entity: release, ...albumChronology(release, [release]),
             credits: rows, evidence: evidence(rows), releaseLabel: releaseLabel(release) };
@@ -983,20 +983,36 @@
         .filter(c => c.artist.id === artistId)
         .map(c => ({...c, artist:get(id), incoming:true})));
     }
+    // Intersect the exact recording IDs before grouping releases. Two
+    // musicians on different tracks (or different editions) are not a match.
+    const performed = r => performerRoles.has(r.predicate);
+    const documentedPerformance = r => performed(r) && sourced(r);
+    // In a catalog with provenance, a review alone can inform the track
+    // notes but cannot establish a collaboration. Legacy graphs without
+    // an evidence table can only supply their original raw performer edges.
+    const sharedPerformance = Array.isArray(archive.evidence) ? documentedPerformance : performed;
+    function performedTogether(ids, options, accepts = sharedPerformance) {
+      const sets = ids.map(id => new Set(out(id).filter(r => accepts(r) &&
+        get(r.object)?.type === "recording").map(r => r.object))).sort((a,b) => a.size-b.size);
+      return [...sets[0]].filter(id => sets.every(set => set.has(id))).map(track)
+        .filter(t => inBand(t,options.bandId)).sort(dateOrder);
+    }
+    function playedTogether(selection) {
+      const ids = unique(selection);
+      if (ids.length < 2 || ids.some(id => get(id)?.type !== "person"))
+        return {recordings:[], releaseOnly:[]};
+      const recordings = performedTogether(ids, {}, documentedPerformance);
+      const linked = new Set(recordings.map(t => t.representativeAlbum?.id));
+      const releaseOnly = groupSharedReleases(sharedReleaseCredits(ids,{},documentedPerformance))
+        .filter(a => !linked.has(a.id));
+      return {recordings, releaseOnly};
+    }
     function pair(a, b, options = {}) {
-      const recordings = unique(out(a).filter(r => performerRoles.has(r.predicate) &&
-        get(r.object)?.type === "recording").map(r => r.object))
-        .map(track)
-        .filter(
-          (t) =>
-            inBand(t, options.bandId) &&
-            [a, b].every((id) => t.performers.some((p) => p.id === id)),
-        )
-        .sort(dateOrder);
+      const recordings = performedTogether([a,b],options);
       const sharedMemberships = out(a, "member_of").filter((r) =>
         out(b, "member_of").some((s) => s.object === r.object),
       );
-      const sharedReleases = groupSharedReleases(sharedReleaseCredits(a, b, options));
+      const sharedReleases = groupSharedReleases(sharedReleaseCredits([a,b], options));
       const productionCredits = [...productionConnections(a, options).filter(r => r.artist.id === b),
         ...productionConnections(b, options).filter(r => r.artist.id === a)];
       return {
@@ -1190,14 +1206,18 @@
         })
         .filter(Boolean)
         .sort(alpha);
-      const collaboratorIds = unique(
-        performances.flatMap((t) => t.performers.map((p) => p.id)),
-      ).filter((pid) => pid !== id && get(pid)?.type === "person");
+      // Use the same credit test on both sides as on the shared timeline.
+      const partners = new Map();
+      for (const t of performances) {
+        const players = t.performers.filter(p => p.credits.some(sharedPerformance));
+        if (!players.some(p => p.id === id)) continue;
+        for (const p of players)
+          if (p.id !== id && get(p.id)?.type === "person") add(partners,p.id,t);
+      }
+      const collaboratorIds = [...partners.keys()];
       const collaborators = collaboratorIds
         .map((pid) => {
-          const shared = performances.filter((t) =>
-            t.performers.some((p) => p.id === pid),
-          );
+          const shared = partners.get(pid);
           return {
             ...get(pid),
             roles: ["performed together"],
@@ -1237,7 +1257,7 @@
           .flatMap(r => inc(r.object).filter(musicalCredit).map(r => r.subject))))
           .filter(p => p.id !== id && p.type === "person");
         for (const peer of releasePeers) {
-          const sharedReleases = groupSharedReleases(sharedReleaseCredits(id, peer.id, options));
+          const sharedReleases = groupSharedReleases(sharedReleaseCredits([id,peer.id], options));
           if (!sharedReleases.length) continue;
           const row = collaborators.find(c => c.id === peer.id);
           if (row) row.sharedReleases = sharedReleases;
@@ -1400,6 +1420,7 @@
       song,
       compositionIds: id => [...compositionGroup([id]).keys()].sort(),
       pair,
+      playedTogether,
       groupSharedReleases,
       groupListings,
       familyOf,

@@ -31,6 +31,16 @@ button.la-play[aria-pressed=true] span { outline:1px solid #436755; outline-offs
 .la-choice { min-width:0 }
 .la-choice-row,.la-version-row { display:flex; align-items:center; gap:4px; min-width:0 }
 .la-why { display:block; font:500 12px/1.5 var(--sans); color:#296459; margin-bottom:7px }
+.la-route { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-left:59px; margin-top:-3px }
+.la-route .la-why { margin:0; overflow-wrap:anywhere; min-width:0 }
+.la-next a.la-pair { display:inline-flex; align-items:center; justify-content:flex-end; gap:5px;
+  min-height:44px; flex:none; color:var(--teal); text-decoration:none; font:600 13px/1.2 var(--sans); white-space:nowrap }
+.la-next a.la-pair:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:4px }
+.la-next .la-choice { container-type:inline-size }
+@container (max-width:315px) {
+  .la-choice .la-route { padding-left:0 }
+  .la-choice a.la-pair span { display:none }
+}
 .sleeve.la-art { width:50px; height:50px; margin-right:9px; flex:none; border-radius:2px; box-shadow:0 2px 6px #13181516 }
 .la-art .sleeve-type { font-size:9px; line-height:1; padding:3px; overflow-wrap:anywhere }
 button.la-title, .la-more, .la-lineup button {
@@ -76,7 +86,7 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .la-lineup b { display:block; margin-bottom:6px; font-weight:600 }
 .la-lineup small { color:#516459; margin-right:12px; font-size:13px; line-height:1.5 }
 .la-lineup button { margin-right:14px; font-size:14px; min-height:32px; color:var(--teal) }
-.la-lineup i { display:inline-block; width:9px; height:9px; margin-right:6px; background:var(--voice); border-radius:50%; border:1px solid #20342925 }
+.la-lineup .atlas-voice-dot, .la-why .atlas-voice-dot { margin-right:6px; vertical-align:baseline }
 .la-result-copy { flex:1; overflow-wrap:anywhere; min-width:0 }
 .finder-result .la-art { width:40px; height:40px; margin:0 }
 #finder[open] { display:flex; flex-direction:column; padding:20px; max-height:86dvh }

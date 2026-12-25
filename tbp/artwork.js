@@ -6,6 +6,22 @@
 // Source, availability checks, exclusions, and reuse limits: docs/artwork.md.
 (() => {
   const artwork = {
+  // Apple US catalog captures in data/raw/apple, joined by explicit album ID.
+  "apple:album:1622190078": {
+    url: "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/d8/9d/4b/d89d4b85-d449-e8b1-fea1-7fa62bb406de/196626859044.jpg/100x100bb.jpg",
+    source: "https://music.apple.com/us/album/sun-wall-single/1622190078",
+    credit: "Sun Wall · single cover from Apple Music"
+  },
+  "apple:album:1622194493": {
+    url: "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/38/f1/56/38f156c0-56ff-5a77-9941-bb534e9ac80d/196626898036.jpg/100x100bb.jpg",
+    source: "https://music.apple.com/us/album/motivations-ii-single/1622194493",
+    credit: "Motivations II · single cover from Apple Music"
+  },
+  "mb:ea6f8b31-a398-4ddf-888d-80b92ebc4800": {
+    url: "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/58/4d/92/584d920e-b6b4-2069-aa6c-d80b497095db/8712474139125.png/100x100bb.jpg",
+    source: "https://music.apple.com/us/album/the-purity-of-the-turf-feat-ron-carter-nasheet-waits/1718787022",
+    credit: "The Purity of the Turf · representative album cover from Apple Music"
+  },
   "release:apple-1440820126": {
     url: "https://coverartarchive.org/release/0b271f81-2f25-4bb3-b362-272961f878e1/11317068876-250.jpg",
     source: "https://musicbrainz.org/release/0b271f81-2f25-4bb3-b362-272961f878e1",
@@ -480,10 +496,38 @@
   artwork["primary:dave-king-ringing:release"] = artwork["primary:dave-king-ringing:family"];
   Object.values(artwork).forEach(Object.freeze);
   window.albumArtwork = Object.freeze(artwork);
+
+  // The Intakt product page and jacket document the 2021 Broken Shadows
+  // edition. The 2019 Newvelle issue has a different jacket.
+  const intaktShadows = "mb:bcfcd17d-27d3-4c03-9956-32f8c414fb98";
+  const intaktCD = "mb:ea412f5e-59e3-4813-a6f9-9496ed38ef2a";
+  const intaktProduct = "https://intaktrec.bandcamp.com/album/broken-shadows";
+  const blockedStatuses = new Set([
+    "rejected", "candidate", "unresolved", "suspected", "pending",
+    "unknown", "disputed", "conflicting", "probable", "inferred"
+  ]);
+
   window.loadCatalogArtwork = function (catalog) {
-    const entries = {...artwork, ...window.AtlasLabelCovers};
+    const entries = {...artwork};
+    for (const [id, entry] of Object.entries(window.AtlasLabelCovers || {})) {
+      if (id === intaktShadows || entry.source !== intaktProduct) entries[id] = entry;
+    }
     const entities = new Map(catalog.entities.map(e => [e.id, e]));
-    const family = new Map(catalog.relations.filter(r => r.predicate === "edition_of").map(r => [r.subject, r.object]));
+    const evidence = new Map((catalog.evidence || []).map(e => [e.id, e.status]));
+    const candidates = new Map();
+    for (const {predicate, subject, object, detail, evidence: refs} of catalog.relations) {
+      if (predicate !== "edition_of" ||
+          entities.get(subject)?.type !== "release" ||
+          entities.get(object)?.type !== "release_group") continue;
+      const statuses = [detail?.identity_status, detail?.match_status, detail?.status, ...(refs || []).map(id => evidence.get(id))];
+      if (statuses.some(status => blockedStatuses.has(status))) continue;
+      if (!candidates.has(subject)) candidates.set(subject, new Set());
+      candidates.get(subject).add(object);
+    }
+    const family = new Map();
+    for (const [id, groups] of candidates)
+      if (groups.size === 1) family.set(id, [...groups][0]);
+
     for (const edition of catalog.entities) {
       if (edition.type !== "release" || edition.attributes?.cover_art_front !== true) continue;
       const mbid = /^mb:([a-f0-9-]{36})$/.exec(edition.id)?.[1];
@@ -494,14 +538,31 @@
         credit: "Front cover from the Cover Art Archive"
       };
       const group = entities.get(family.get(edition.id));
-      if (group?.date && edition.date?.slice(0, 4) === group.date.slice(0, 4))
-        entries[group.id] ||= entry;
+      if (edition.id !== intaktShadows && group?.date && edition.date?.slice(0, 4) === group.date.slice(0, 4))
+        entries[group.id] ||= {...entry, representative: edition.id};
     }
     for (const [id, entry] of Object.entries(entries)) {
       if (!entities.has(id)) continue;
       const url = window.AtlasThumbnails?.[entry.url];
       if (url) entries[id] = {...entry, url, fallback:entry.url};
     }
+    // An edition is often the *only* catalog object with a verified front.
+    // Reuse jackets strictly within its release group, never by title. Prefer
+    // the group's own artwork and then its earliest illustrated edition.
+    const editions = [...family].filter(([id]) => entries[id] && id !== intaktShadows && id !== intaktCD).sort(([a], [b]) =>
+      (entities.get(a)?.date || "9999").localeCompare(entities.get(b)?.date || "9999") || a.localeCompare(b));
+    for (const [id, group] of editions)
+      if (entities.has(group)) entries[group] ||= {...entries[id], representative: id};
+    // Storefront artwork can fill an otherwise empty release family. Preserve
+    // each known pressing and ignore stale IDs that left the exported catalog.
+    for (const [id, entry] of Object.entries(window.AtlasProviderCovers || {}))
+      if (["release", "release_group"].includes(entities.get(id)?.type)) entries[id] ||= entry;
+    for (const [id, group] of family)
+      if (entries[group] && entities.has(id) && id !== intaktCD && id !== intaktShadows)
+        entries[id] ||= {...entries[group], representative: entries[group].representative || group};
     window.albumArtwork = entries;
   };
+  // Compositions, recommendations, Recent and shared comparisons must all
+  // use the jacket for the same release. Family inheritance happens above.
+  window.coverForRecording = (track, release) => release?.id || track.representativeAlbum?.id || track.id;
 })();

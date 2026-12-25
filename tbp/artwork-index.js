@@ -789,6 +789,11 @@ window.AtlasLabelCovers={
     "source": "https://humanfeel.bandcamp.com/album/speak-to-it",
     "url": "https://f4.bcbits.com/img/a1185585237_5.jpg"
   },
+  "mb:ad1588df-8679-455e-b22e-85f094e0c63d": {
+    "credit": "Broken Shadows \u00b7 Newvelle vinyl NV020, 2019",
+    "source": "https://www.newvelle-records.com/products/nv020lp-broken-shadows",
+    "url": "https://www.newvelle-records.com/cdn/shop/products/S4_Broken_Shadows_300x.jpg?v=1623489735"
+  },
   "mb:ae006592-7c60-4abb-9c8f-fe4f38c12533": {
     "credit": "Cover via the artist or record label",
     "source": "https://benmonder.bandcamp.com/album/day-after-day",
@@ -808,6 +813,12 @@ window.AtlasLabelCovers={
     "credit": "Cover via the artist or record label",
     "source": "https://crisscrossjazz.com/album/1175.html",
     "url": "https://crisscrossjazz.com/album/img/1175.jpg"
+  },
+  "mb:b4e8f7f4-e35c-42eb-a043-9605e4784aff": {
+    "credit": "Lazarus \u00b7 cast recording, Cover Art Archive",
+    "fallback": "https://coverartarchive.org/release/b4e8f7f4-e35c-42eb-a043-9605e4784aff/front-250",
+    "source": "https://musicbrainz.org/release/b4e8f7f4-e35c-42eb-a043-9605e4784aff",
+    "url": "https://dn710901.ca.archive.org/0/items/mbid-b4e8f7f4-e35c-42eb-a043-9605e4784aff/mbid-b4e8f7f4-e35c-42eb-a043-9605e4784aff-14617550479_thumb250.jpg"
   },
   "mb:b59fc40b-689b-4041-82ad-86c36e7363f4": {
     "credit": "Cover via the artist or record label",
@@ -913,6 +924,11 @@ window.AtlasLabelCovers={
     "credit": "Cover via the artist or record label",
     "source": "https://intaktrec.bandcamp.com/album/platinum-on-tap",
     "url": "https://f4.bcbits.com/img/a4269653459_5.jpg"
+  },
+  "mb:ea412f5e-59e3-4813-a6f9-9496ed38ef2a": {
+    "credit": "Broken Shadows \u00b7 Intakt CD 362, 2021",
+    "source": "https://intaktrec.ch/products/362-tim-berne-chris-speed-reid-anderson-dave-king-broken-shadows",
+    "url": "https://cdn.shopify.com/s/files/1/0803/0398/0872/files/Album-image_362_A_cover_620bb600-ed2d-4b31-b402-5bf135189052_300x300.jpg?v=1751266981"
   },
   "mb:ea7f7768-4515-4be1-8a0f-0a86c693340b": {
     "credit": "Cover via the artist or record label",
@@ -1183,5 +1199,737 @@ window.AtlasLabelCovers={
     "credit": "Cover via the artist or record label",
     "source": "https://eubanksevansexperience.bandcamp.com/album/eee",
     "url": "https://f4.bcbits.com/img/a0420768189_5.jpg"
+  }
+};
+window.AtlasProviderCovers={
+  "apple:album:1622190078": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/sun-wall-single/1622190078",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/d8/9d/4b/d89d4b85-d449-e8b1-fea1-7fa62bb406de/196626859044.jpg/100x100bb.jpg"
+  },
+  "apple:album:1622194493": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/motivations-ii-single/1622194493",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/38/f1/56/38f156c0-56ff-5a77-9941-bb534e9ac80d/196626898036.jpg/100x100bb.jpg"
+  },
+  "mb:03af0ff5-5708-49bc-b701-2e36b5ac45bc": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/deviantics/1156670181",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/01/66/98/01669821-7911-e044-af99-46eb70eef6c9/774355152423.png/100x100bb.jpg"
+  },
+  "mb:059ab96a-3513-3392-8277-c016326dc63f": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/body-popping-moon-walking-top-rocking/135143723",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/03/c8/bc/mzi.hbkrwtjd.jpg/100x100bb.jpg"
+  },
+  "mb:06797908-1afc-4e49-bf85-d2b248ba72d8": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/new-york-cd/1759057965",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/d2/09/03/d20903bd-78e7-4065-40ae-500eb36ea2a7/1751iTunes.png/100x100bb.jpg"
+  },
+  "mb:06e332b5-e3bc-44fc-a266-eaaf4adc8403": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/live-at-smalls/271296431",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/cb/7a/04/mzi.utbglrxy.jpg/100x100bb.jpg"
+  },
+  "mb:086f1688-7b64-4a1c-886b-b79ab1a997fe": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/light-line/1569676509",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/b8/37/f3/b837f3fe-7f6d-5e62-b687-1ca6b82b5b5c/7640120193645_cover.jpg/100x100bb.jpg"
+  },
+  "mb:0ec70da5-2dd7-4f3f-884f-5187867d8d94": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/daylight-ghosts/1440867255",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/07/f4/cb/07f4cbeb-e048-ab1b-9584-e7247f579d32/00602557138085.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:12eb4799-f838-4534-a5ae-6774b8283f27": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/electric-face-single/1667624235",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/ff/ff/05/ffff05d6-124f-5d0a-13b7-8563e0e65273/197187875849.jpg/100x100bb.jpg"
+  },
+  "mb:16dc3cf5-d109-421b-a142-aab8daedb386": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/surrounded-by-the-night/1097172432",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music69/v4/ce/bb/d9/cebbd975-792e-f567-ab2e-cf85063173b5/1449iTunes.png/100x100bb.jpg"
+  },
+  "mb:2279ce30-6ace-4d6a-a23a-f5c1de92a3cd": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/easy-now-feat-ralph-bowen-j-d-allen-mike-boone-eric/1718105601",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/a2/b0/23/a2b023f7-5f7a-3533-eeca-ef123175da62/8712474125920.png/100x100bb.jpg"
+  },
+  "mb:279f58e2-6bbd-4053-a13c-608f5e64b342": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/justin-time/1718582406",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/34/cd/63/34cd6362-c681-3cc6-27d6-24f81ed94bc2/8712474112524.png/100x100bb.jpg"
+  },
+  "mb:2855fbba-9d3b-3aea-bec1-186d6f689e11": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/prog/252106276",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/9e/45/d9/mzi.vhvtrcsc.jpg/100x100bb.jpg"
+  },
+  "mb:29eec595-bcb8-4434-9fe4-7efab947cb82": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/upstream/1487245551",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/da/4e/06/da4e06e0-96f5-fcac-70cf-621c63e3285b/194660218049.jpg/100x100bb.jpg"
+  },
+  "mb:2c10e711-dcf8-4cdf-878d-89f3b2d8ab62": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/deconstruction-zone-standards/271301229",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/d1/4c/a0/mzi.lhqyxpxz.jpg/100x100bb.jpg"
+  },
+  "mb:30432757-1c07-4750-b4b2-86998ac954e1": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/mumu-single/1665732681",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music123/v4/e0/b5/7a/e0b57a96-b03f-92d7-5d39-0c417fe88525/0.jpg/100x100bb.jpg"
+  },
+  "mb:393a4328-14c0-4327-abb6-7c026336b648": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/equilibrium/544135086",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/f3/18/ee/f318eefe-6146-5357-7068-384e3e4e42dc/Cover.jpg/100x100bb.jpg"
+  },
+  "mb:3b60b64b-97d2-3fd9-867d-dd1b5c104010": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/four-films/1190110713",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/62/72/2a/62722a6f-204f-1bb3-856d-a12506c9ba4f/68111.jpg/100x100bb.jpg"
+  },
+  "mb:3e4173ed-7602-33c3-90b0-2461938a3490": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/no-boat/1156663109",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music62/v4/5f/d2/54/5fd2541f-f493-53b6-9a56-fd920d03c4e0/774355151624.png/100x100bb.jpg"
+  },
+  "mb:42d530d2-81a6-4f84-a316-17bf725e5ddf": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/never-stop-ii/1330856784",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/11/0f/63/110f6398-80ac-9a68-c6d7-ecb70a62bde3/859724579671_cover.jpg/100x100bb.jpg"
+  },
+  "mb:453d7089-201d-4000-a0d5-d1f33fd88edc": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/adopted-highway/715179408",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music4/v4/87/5f/7f/875f7fde-694c-4dd6-aeca-48e8390bda7a/1371iTunes.jpg/100x100bb.jpg"
+  },
+  "mb:4a3cfa85-049a-3821-90e7-82411d80b45c": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-peace-between-our-companies/40739710",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/y2005/m01/d02/h09/s05.kbhcuysp.jpg/100x100bb.jpg"
+  },
+  "mb:4f03c472-da44-4967-8079-3bb63f593857": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/listen-to-the-band-feat-ralph-bowen-sam-newsome-duane/1718783542",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/13/eb/f6/13ebf665-d62e-d7b7-ddbf-7a9ae90c2a92/8712474119523.png/100x100bb.jpg"
+  },
+  "mb:4fb1feea-21b2-40e9-b15d-d4bb36c78765": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/gb/album/platinum-on-tap/1272137362",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/38/6c/81/386c81b6-a391-a1e9-43cf-6b8093ac5499/cover.jpg/100x100bb.jpg"
+  },
+  "mb:4fd3836e-9275-3c48-82ca-78513c23d999": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/youth-oriented/14947618",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/y2004/m06/d04/h20/s05.jtqlfywi.jpg/100x100bb.jpg"
+  },
+  "mb:53a8e59a-3923-3e1b-8cdb-eb4a295081a8": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/gb/album/halloween-alaska/1859224645",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/92/92/0a/92920adb-983c-e3b4-2cb7-eb53ed5c49a3/859724970676_cover.jpg/100x100bb.jpg"
+  },
+  "mb:5b663a9c-00bf-3b8d-b094-ceb982fdc9e3": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/every-breath-you-take-single/190493740",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/4a/95/7f/mzi.ayrpnwsu.jpg/100x100bb.jpg"
+  },
+  "mb:5d049d39-0547-4386-853b-9ee2c8352af6": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/planetarium/1765032784",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/fb/73/54/fb7354e2-cefc-7e49-6670-f697783bdbac/1762iTunes.png/100x100bb.jpg"
+  },
+  "mb:5f8d4814-57a0-4aae-8612-5e8fb399af56": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/ruins/833122800",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/6b/b1/26/6bb126fd-e283-5436-0efa-2cfeabd316ef/cover.jpg/100x100bb.jpg"
+  },
+  "mb:64e3d262-0265-4fc8-bf86-7766045b0bbf": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/made-possible/557420100",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/e2/3b/c5/e23bc595-c0e4-1403-a31a-4287a99ddd2b/bad_plus_made_2392-42803.jpg/100x100bb.jpg"
+  },
+  "mb:6a60325a-1a85-41a4-b5a0-565e69801e8f": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/good-old-light/443535848",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/1c/2e/d2/mzi.phtfckmf.jpg/100x100bb.jpg"
+  },
+  "mb:6b5755c7-ed58-4d26-abe1-9930d162c864": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/shine-ball/271536023",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/fd/cd/1d/mzi.ynvjqjte.jpg/100x100bb.jpg"
+  },
+  "mb:6cbba757-c4f6-4cc2-8485-618d04268f75": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/indelicate/348277770",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/82/86/b9/mzi.qykqwqmr.jpg/100x100bb.jpg"
+  },
+  "mb:6f0edc0d-d1d0-4823-8751-3e1dc69499ed": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/stick-insect/1606560247",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/9b/92/40/9b924070-f599-f23d-afd7-bb23a9b8584c/195269139612.png/100x100bb.jpg"
+  },
+  "mb:723bb247-0ab3-3f03-8de2-72f595830fca": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/part-of-the-solutionproblem/135143229",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/45/d4/da/mzi.naajiepu.jpg/100x100bb.jpg"
+  },
+  "mb:798687fa-50e9-48fc-a959-f16dbadacd67": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/hydra/667198781",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music6/v4/44/df/91/44df912b-9d42-5565-ef76-8cb98a860113/1357iTunes.jpg/100x100bb.jpg"
+  },
+  "mb:7a2a221e-bc66-49b8-9f21-df0bd2986790": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/technically-acceptable/1717204936",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/1e/16/73/1e1673ab-352c-e2a1-2fae-8d7758e59223/23UM1IM18100.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:7ad20f9b-255d-3c83-bd20-e9e8f3fb87da": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/yeah-no/1156664657",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music71/v4/3d/08/aa/3d08aa69-afd5-4477-1e36-dca222b93499/774355151723.png/100x100bb.jpg"
+  },
+  "mb:7b3ab8e4-8116-4712-a0bd-6946970a620f": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/construction-zone-originals/271250702",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/48/8a/10/mzi.xakuxvul.jpg/100x100bb.jpg"
+  },
+  "mb:7b9e07bf-f7cd-451a-88e6-048a80ef305e": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/gb/album/respect-for-your-toughness/1487273675",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/da/30/f6/da30f603-42fc-cb95-4b8f-37a46d831a31/cover.jpg/100x100bb.jpg"
+  },
+  "mb:7cceef70-abdd-4c67-9231-c7fd14a3c4d9": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/jugendstil/1034016816",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music7/v4/85/15/eb/8515eb43-ccce-63df-7c0e-d38805b9bb67/ESPDISK4048DI.jpg/100x100bb.jpg"
+  },
+  "mb:7fbbb0af-5342-4843-a029-ebc3b9b69c5d": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/view-with-a-room/1629539688",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/98/29/74/982974ce-8753-36de-6bdf-8f9535cd9f85/22UMGIM33691.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:82d8a913-f56f-4aec-9447-0bfe86c8b04b": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-bad-plus-joshua-redman/982088556",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music3/v4/f1/38/e6/f138e6e7-ba13-9e2a-af9f-76aa95d631e5/075597951370.jpg/100x100bb.jpg"
+  },
+  "mb:83e64eb6-dd30-4966-ad11-0521d1508908": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/really-ok/836192988",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/18/ac/db/18acdb85-0409-7bc8-266e-87364bfda37a/cover.jpg/100x100bb.jpg"
+  },
+  "mb:8b4f31a7-57bd-4437-8b7f-5c70eee65bfc": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/captain-black-feat-ralph-bowen-tim-warfield-antonio/1719839855",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/e2/7f/1b/e27f1b3d-473e-47cf-cd09-257b7111f2d9/8712474115426.png/100x100bb.jpg"
+  },
+  "mb:8b6facff-1dfe-4732-a5d9-5b00e29a9042": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/ethan-iverson-playfair-sonatas/1770594019",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/8c/93/4b/8c934b30-557f-013c-2643-6ef6038e3ce2/25198.jpg/100x100bb.jpg"
+  },
+  "mb:8d6543b0-5b67-4b95-aebc-c31b69b88ddc": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-evolution-of-oneself/1059568495",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/c6/5d/be/c65dbe97-4d50-ccf4-d970-142ec02eed83/886445615296.jpg/100x100bb.jpg"
+  },
+  "mb:8d7ed6d5-9835-4108-b34f-1a4a12e2c91e": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/its-hard/1132312412",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music30/v4/bc/21/14/bc2114e5-eda3-facd-5a16-71d8525f369c/886445885330.jpg/100x100bb.jpg"
+  },
+  "mb:8d9aa29b-8095-39f0-8711-8a412d2420e0": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/flux/1165076081",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music62/v4/a5/2e/68/a52e6870-bd79-d11c-db23-9bec6f767cbf/774355150924.png/100x100bb.jpg"
+  },
+  "mb:904ec173-834b-325a-aee1-7e639928815b": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/separation-anxieties/383637397",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Features114/v4/98/15/90/9815905c-62ca-a219-19b6-b22b58776627/dj.auauyjct.jpg/100x100bb.jpg"
+  },
+  "mb:90ea0f64-e4cb-3e07-a260-0c52bfe503bf": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/blunt-object-live-in-tokyo/191021799",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/43/53/1c/mzi.ssnovldp.jpg/100x100bb.jpg"
+  },
+  "mb:94072d76-78a9-47d5-b768-951a0cef6764": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/activate-infinity/1476089436",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/4f/95/b1/4f95b150-5294-0281-403c-1a95075a297f/194491179816.jpg/100x100bb.jpg"
+  },
+  "mb:968e2cb4-c4e8-3867-ac61-985a026732b7": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/for-all-i-care-with-wendy-lewis/302194398",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/3e/b4/ce/mzi.vdjlmccv.jpg/100x100bb.jpg"
+  },
+  "mb:9980bd05-f20f-3690-abca-0f3fc6182931": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/give/193532131",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/1a/b3/bc/1ab3bc0e-1e48-a607-5524-31ef5d4b4a1d/111119077125.jpg/100x100bb.jpg"
+  },
+  "mb:9acccd5f-7c39-3769-aa54-c38ddf8cdb83": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/suspicious-activity/159382510",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/45/91/d6/mzi.uwebymdf.jpg/100x100bb.jpg"
+  },
+  "mb:a20b36e9-c71d-4af9-949d-77805753f1a6": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/anthem-for-the-earnest-single/1656400930",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/65/0d/60/650d604f-eec8-ef1e-01d4-e32ebaee3d3a/197187527892.jpg/100x100bb.jpg"
+  },
+  "mb:a3ce07b4-fb8d-3413-ad8d-de15977cc5e2": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/these-are-the-vistas/193535775",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/22/10/91/mzi.kslxrbbw.jpg/100x100bb.jpg"
+  },
+  "mb:a50989b6-14ef-4c1c-b627-1eb6b4277e21": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/tt-single/1622055249",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/10/07/2f/10072f96-78ed-a936-6708-7f69e1c914bf/0.jpg/100x100bb.jpg"
+  },
+  "mb:a5848d77-73c7-38b5-9cbe-0c8521ad74d3": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/lost-time/953194639",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music3/v4/94/e8/15/94e8159b-dafc-e5b7-6056-a818270f192b/cover.jpg/100x100bb.jpg"
+  },
+  "mb:a7770e34-89f3-48c2-ba37-6622f6445e9c": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/chump-lessons/1610809683",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/12/72/01/127201c5-c3cd-fee5-b7a7-da941ad08668/artwork.jpg/100x100bb.jpg"
+  },
+  "mb:a82164c7-03e7-41a0-8662-aff5805ccf3c": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/love-hurts/1850746944",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/23/8d/a6/238da6da-998d-d659-f1ae-a2f94ca76dc9/118092.jpg/100x100bb.jpg"
+  },
+  "mb:a8aa1416-ef62-42c6-be11-824ae56cafa9": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/complex-emotions/1850059800",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/7b/f3/b6/7bf3b668-f16c-35cb-d64f-e178df23efce/118164.jpg/100x100bb.jpg"
+  },
+  "mb:acf3f367-dd2f-4864-b601-e640aac542e9": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/rooming-house/6773435544",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/c7/37/25/c73725a2-11d9-7548-5bef-6ea76903e31f/093074027455.jpg/100x100bb.jpg"
+  },
+  "mb:ae006592-7c60-4abb-9c8f-fe4f38c12533": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/day-after-day/1457271260",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/15/32/75/15327549-811d-d768-5dcd-7449da6dea31/1549iTunes.png/100x100bb.jpg"
+  },
+  "mb:ae5dbeac-2830-4470-8150-d491b83f57d4": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/never-stop-deluxe-edition/389207017",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/b5/c1/0b/mzi.clsxtuvp.jpg/100x100bb.jpg"
+  },
+  "mb:b1a7c9c1-5ce1-467d-baab-426b16b054c3": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/abolish-bad-architecture/271280358",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/db/a9/77/mzi.ksvaesgg.jpg/100x100bb.jpg"
+  },
+  "mb:b4a69e63-1316-48ea-a353-ff6da6812f9e": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/grown-folk-bizness-feat-rodney-whitaker-ralph-peterson/1718782436",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/65/8f/e2/658fe206-edbc-915a-daa6-2d2a3ba05e04/8712474117529.png/100x100bb.jpg"
+  },
+  "mb:b59fc40b-689b-4041-82ad-86c36e7363f4": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/bloom/368825196",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/2e/d0/b9/mzi.edgyihqt.jpg/100x100bb.jpg"
+  },
+  "mb:b67f1384-8dd7-356b-98b2-d433c1f03546": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-minor-passions/271301740",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/0e/19/33/mzi.btqssipm.jpg/100x100bb.jpg"
+  },
+  "mb:b76e0ce1-3904-3439-921f-388450d76164": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/happy-apple-back-on-top/261646309",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/74/0d/35/740d355c-7f30-a990-fc7b-cbf0ace32dd9/mzi.oueighlq.jpg/100x100bb.jpg"
+  },
+  "mb:bbe7122d-7066-3769-85d4-ece2b31c28f9": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/please-refrain-from-fronting/135144148",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/70/33/fc/mzi.iqhywmcd.jpg/100x100bb.jpg"
+  },
+  "mb:c1e3327b-c8c2-4fbd-b569-2cf20c9d4b42": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/school-work/1726201756",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/f3/54/99/f354994a-6231-728b-5f0a-fccdd9de3f9f/765906587726_cover.jpg/100x100bb.jpg"
+  },
+  "mb:c2527f29-d338-3809-a2d1-d5da9dd23556": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/oceana/80729547",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/y2005/m09/d17/h17/mzi.vkivuqru.jpg/100x100bb.jpg"
+  },
+  "mb:c41d997c-0909-4c1a-9269-dc15b518f5d2": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/inevitable-western/899775759",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music4/v4/15/b4/2b/15b42b1c-06e5-6912-8b06-1eff53968c7b/886444341967.jpg/100x100bb.jpg"
+  },
+  "mb:c5643496-7f5f-4e26-a99b-97cbfe99164c": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/every-note-is-true/1596812947",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/6d/31/1f/6d311f8f-cd59-e81e-54c1-7aa14da3c361/21UM1IM42419.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:c5bfe237-ca87-49f9-bee4-602fc7e46b52": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/my-ideal/328016917",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/cf/05/19/mzi.upxyttio.jpg/100x100bb.jpg"
+  },
+  "mb:c840549d-a271-40c3-8e14-295fb430f73a": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/golden-valley-is-now/1645164997",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/92/1e/68/921e687f-f991-7c5b-0fac-2de7e0d9292e/7640120193256_cover.jpg/100x100bb.jpg"
+  },
+  "mb:c99753bc-7a3e-470d-976b-6b5e205cff49": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/squint/1554962478",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/15/fc/b7/15fcb740-5744-050e-be00-a6cc265a6669/20UM1IM17831.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:c9f8c45f-fae3-3ba4-b5c0-323729a6dd67": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/too-tall-to-hide/1864030411",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a3/19/eb/a319eb2c-a4aa-813b-1375-02df00c09f01/859726879137_cover.jpg/100x100bb.jpg"
+  },
+  "mb:cea3ee86-1956-3dcd-a0e4-a21d37a30c09": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/excavation/159712034",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/ea/37/f7/ea37f74b-a098-4014-c790-73770fd04fd0/mzi.inwcsixy.jpg/100x100bb.jpg"
+  },
+  "mb:cfcc94de-de85-3a21-bf7a-c24470b72405": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/dharma-days/358649860",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/3a/ee/a3/mzi.sjlfhrdy.jpg/100x100bb.jpg"
+  },
+  "mb:d50424c7-4c06-4bc7-b271-5991a6cbed87": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-rite-of-spring/818724961",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/65/57/9f/65579fab-c075-9afc-0740-47ecb6865882/886444341943.jpg/100x100bb.jpg"
+  },
+  "mb:de24544c-ef26-44b1-ae15-0f3bf16a3429": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/all-our-reasons/1443116932",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/cd/01/f7/cd01f7dd-771f-7add-3d6c-bef131745b6a/00602527866314.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:e4b2ff8c-8f31-43af-b133-c6bdfc338151": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-understated/1750424742",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/66/1c/10/661c100c-c513-aa50-8362-21a2fbefe902/198622019491_cover.jpg/100x100bb.jpg"
+  },
+  "mb:e6fc8245-932f-3c34-b002-18719eaeac8d": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/motel/271244968",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/ef/40/3c/mzi.itkerqpi.jpg/100x100bb.jpg"
+  },
+  "mb:e9470d58-1b31-44f5-a84a-9c47baf664b6": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/temporary-kings/1416139368",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/ca/fc/2e/cafc2eef-9428-4107-a7ea-adf370ea61a5/00602567369929.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:eacd9087-8e0b-3320-aa05-0afe2e17c179": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/swell-henry/951550670",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music3/v4/e0/47/01/e0470162-cb26-740e-0e05-7c8adbf79a61/cover.jpg/100x100bb.jpg"
+  },
+  "mb:ed17c928-d0a5-45ba-b433-c6184c9317df": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/amorphae/1442831851",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/24/af/2d/24af2d2d-a892-3bf5-16fd-1475c67b4690/00602547195609.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:ef7c629f-f6f6-4bdf-8437-ae448e36423f": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/blessed-ones-feat-eric-revis-nasheet-waits-edgar-bateman/1717784369",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/53/58/7a/53587a62-dea2-a2ea-785f-e63ff7908bf0/8712474121328.png/100x100bb.jpg"
+  },
+  "mb:f11f682c-87a3-4cca-81dd-91271a8734da": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-bad-plus/1622196477",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/05/ae/96/05ae9635-6885-5121-8a1f-a3c11013e7f8/196626455796.jpg/100x100bb.jpg"
+  },
+  "mb:fc266b03-5f20-4521-adce-9984e281297e": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/elegy/1443217460",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/d6/56/5e/d6565ed2-7351-803b-8db6-4944b37fa6c3/00602547997203.rgb.jpg/100x100bb.jpg"
+  },
+  "mb:fe422339-b7e6-30a9-ab96-62ee4f667ed3": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/dust/159997005",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/a2/ad/b1/mzi.gudjbzii.jpg/100x100bb.jpg"
+  },
+  "mb:feaf6d46-f205-4824-bf76-4448ed162453": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/emit/1156675584",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/cf/5d/60/cf5d6020-1535-279b-bd40-e11a5d5c7dc8/774355153222.png/100x100bb.jpg"
+  },
+  "primary:dirty:release": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/dirty-show-tunes/271280293",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/2c/72/5d/mzi.gwoouspy.jpg/100x100bb.jpg"
+  },
+  "primary:vast:release": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-vastness-of-space/271242883",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/c7/21/85/c72185a4-1c6e-b077-bc21-069177742bea/mzi.pgoktnfw.jpg/100x100bb.jpg"
+  },
+  "release:apple-1025319099": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/bossanova/1025319099",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/68/9b/c3/689bc3f6-b6b9-f926-ccf9-4ff34cb942c8/652637001037.png/100x100bb.jpg"
+  },
+  "release:apple-1039798000": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/hunky-dory-2015-remaster/1039798000",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/f0/b9/68/f0b9680e-b028-b3d6-f793-7c268256499a/825646286034.jpg/100x100bb.jpg"
+  },
+  "release:apple-1065975633": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-wall/1065975633",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/3e/17/ec/3e17ec6d-f980-c64f-19e0-a6fd8bbf0c10/886445635850.jpg/100x100bb.jpg"
+  },
+  "release:apple-1086773980": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/stravinsky-conducts-the-rite-of-spring-petrushka/1086773980",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music49/v4/90/b2/b2/90b2b20b-5aa9-9b74-cff6-706ac7df69de/886445689570.jpg/100x100bb.jpg"
+  },
+  "release:apple-1086790816": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/stravinsky-orpheus-apollon-musag%C3%A8te/1086790816",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music69/v4/ff/69/9a/ff699a4b-493b-8f65-856a-6d9ada6e0cfe/886445699005.jpg/100x100bb.jpg"
+  },
+  "release:apple-1097861387": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/ok-computer/1097861387",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/07/60/ba/0760ba0f-148c-b18f-d0ff-169ee96f3af5/634904078164.png/100x100bb.jpg"
+  },
+  "release:apple-1120037739": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/young-liars-ep/1120037739",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/94/d7/cf/94d7cf99-2f5a-01f2-a153-abddeaad3044/cover.jpg/100x100bb.jpg"
+  },
+  "release:apple-1240621865": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/sun-records-greatest-hits/1240621865",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music117/v4/11/d3/c2/11d3c284-052b-f7ad-717c-11023c2bfca8/715180702964.png/100x100bb.jpg"
+  },
+  "release:apple-1247942375": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-soft-bulletin/1247942375",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/da/cc/ca/dacccae4-4f00-f451-6051-46d04a7d5099/093624911791.jpg/100x100bb.jpg"
+  },
+  "release:apple-137255822": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/witches-and-devils/137255822",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/40/f0/73/mzi.iuusbvug.jpg/100x100bb.jpg"
+  },
+  "release:apple-1434907574": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/king-of-the-road-the-genius-of-roger-miller/1434907574",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/24/7a/34/247a34f0-ae83-9d11-219f-e3d2fde10fe2/00602567848325.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440798539": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/moving-pictures-remastered/1440798539",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/19/39/78/19397873-9581-13e0-07f3-3071f38527ac/12UMGIM19114.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440813508": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/songs-from-the-big-chair/1440813508",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/74/41/43/744143ae-afad-8380-106e-1c1bc48922e4/14UMGIM34762.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440820126": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/arrival-bonus-track-version/1440820126",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/69/4d/b4/694db440-1fdd-0112-16a0-ae501501cb32/14UMGIM07610.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440894470": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/war/1440894470",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/6b/0a/0d/6b0a0d5b-2831-06e9-3471-3befad197c1d/17UMGIM87714.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440916724": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/fever-to-tell/1440916724",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/1c/9b/9a/1c9b9a3e-099c-b3d6-c3ce-4a270a2d221c/17UM1IM27260.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1440929735": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/parallel-lines/1440929735",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/2f/0b/25/2f0b252d-838e-4f19-3c08-91e49b269564/15UMGIM18445.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1442968727": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/tribute/1442968727",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music128/v4/d4/41/38/d4413807-9a36-3797-37a2-c2e18176b14d/00731451928123.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1444120423": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/crowded-house-deluxe-edition/1444120423",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/bb/54/74/bb54743a-07e3-cd7b-1653-317b570c1129/16UMGIM58886.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1445668458": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/saturday-night-fever-the-original-movie-soundtrack/1445668458",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music113/v4/74/c1/73/74c17380-b75d-4d74-31d8-99f8e8b20c36/17UM1IM27905.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1450958543": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/chariots-of-fire-original-motion-picture-score-2019/1450958543",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/d5/c0/fd/d5c0fd98-23f0-c11b-5c32-06d9bacfe2e0/00602567803492.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1530056219": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-beat-of-the-brass/1530056219",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/1b/10/c3/1b10c34b-95ae-e71e-d09a-826d85500000/00814647021140_Cover.jpg/100x100bb.jpg"
+  },
+  "release:apple-1545671363": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/heartbreak/1545671363",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/c7/db/5d/c7db5d5b-5bbe-4592-deca-372914383519/195497341078.jpg/100x100bb.jpg"
+  },
+  "release:apple-1550302872": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/exit-music-songs-with-radio-heads/1550302872",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/ba/4b/01/ba4b012b-25c3-2558-8b76-13d401fc94a9/195497741458.jpg/100x100bb.jpg"
+  },
+  "release:apple-157384509": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-complete-science-fiction-sessions/157384509",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/bb/a4/63/mzi.krwytfvy.jpg/100x100bb.jpg"
+  },
+  "release:apple-1586410660": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/nevermind-30th-anniversary-super-deluxe/1586410660",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/5c/53/5d/5c535d31-9c80-c752-3ea3-887615eb7d51/21UM1IM09416.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1589250507": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/antics/1589250507",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/fa/89/c9/fa89c99e-21c3-25fc-bbe4-7d9bcfba379d/744861061663.png/100x100bb.jpg"
+  },
+  "release:apple-1593582029": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/milton-babbitt-piano-works/1593582029",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/f6/65/88/f66588bf-bbf0-cea3-ee03-4d485fa681de/5414939992315_cover.jpg/100x100bb.jpg"
+  },
+  "release:apple-1648841033": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/harvest-50th-anniversary-edition/1648841033",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/13/16/b0/1316b0a3-32fd-5f8a-452c-e6e267ad80fe/093624881681.jpg/100x100bb.jpg"
+  },
+  "release:apple-1744158559": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/synchronicity-super-deluxe-edition/1744158559",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/91/22/4d/91224d23-76f8-0ca3-da49-41f9aeeba1d4/23UM1IM00741.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-1746833068": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/purple-rain/1746833068",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/00/17/f2/0017f24f-e580-b77a-71a8-1bc7b75881bf/603497822065.jpg/100x100bb.jpg"
+  },
+  "release:apple-177409903": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/barry-manilow-ii/177409903",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/e4/76/41/e4764175-f2a3-1c77-d796-f1984ee39db3/mzi.qgwczior.jpg/100x100bb.jpg"
+  },
+  "release:apple-1835074577": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/fragile/1835074577",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/dc/f1/cb/dcf1cb6d-16f8-9075-7760-ee32289b6773/075678252426.jpg/100x100bb.jpg"
+  },
+  "release:apple-185798980": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/nebraska/185798980",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/76/2d/e5/762de50e-0967-4d24-c4da-752164312cd2/074643835824.jpg/100x100bb.jpg"
+  },
+  "release:apple-193520066": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/little-queen/193520066",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/1b/83/f2/1b83f233-20c6-c876-ab7a-15757ad397b1/074643479929.jpg/100x100bb.jpg"
+  },
+  "release:apple-263084597": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/ligeti-%C3%A9tudes-m%C3%BAsica-ricercata/263084597",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/9c/c4/b9/mzi.bautqsdq.jpg/100x100bb.jpg"
+  },
+  "release:apple-271388663": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/bill-mchenry-quartet-feat-paul-motian/271388663",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/91/b8/66/mzi.nfrlnhtm.jpg/100x100bb.jpg"
+  },
+  "release:apple-282478739": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/come-to-daddy/282478739",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/bf/0b/a5/bf0ba54c-1c9b-d812-2ccf-54d137dc81ae/ticket.qknfmwov.png/100x100bb.jpg"
+  },
+  "release:apple-300205427": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/debut/300205427",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/58/30/6e/58306e6c-deba-df87-423b-07c0a5fca918/075596146869.jpg/100x100bb.jpg"
+  },
+  "release:apple-300981120": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/yankee-hotel-foxtrot/300981120",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/79/1d/3c/791d3cfe-d1b0-67a9-acbd-559fd83b3401/075597966961.jpg/100x100bb.jpg"
+  },
+  "release:apple-303453949": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/tarbaby/303453949",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/f4/fd/8f/mzi.zkflivug.jpg/100x100bb.jpg"
+  },
+  "release:apple-39908683": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/luvpark/39908683",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music/y2004/m12/d21/h21/s05.zztzptll.tif/100x100bb.jpg"
+  },
+  "release:apple-400603643": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/shes-so-unusual/400603643",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/8a/8c/13/8a8c13e0-06af-1710-7b7d-ebec65fb8361/074643893022.jpg/100x100bb.jpg"
+  },
+  "release:apple-580708279": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/led-zeppelin-iii-remastered/580708279",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/62/fd/14/62fd14aa-d202-a86a-d948-0a5550b35fc3/dj.rkzuiqye.jpg/100x100bb.jpg"
+  },
+  "release:apple-664933878": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/ballad-of-sam-langford/664933878",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music4/v4/62/ab/eb/62abeb77-c3b1-f0ee-e78d-83ed2a0fe019/806267100107.jpg/100x100bb.jpg"
+  },
+  "release:apple-6781074739": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/news-of-the-world/6781074739",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/ec/17/d8/ec17d8f4-09bb-282b-6e01-8b03c95bc318/602527717470.jpg/100x100bb.jpg"
+  },
+  "release:apple-6792834954": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/brandy-single/6792834954",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/6d/12/eb/6d12eb0c-5f38-a027-f5d9-42de03ef8d91/820233196888.jpg/100x100bb.jpg"
+  },
+  "release:apple-726137633": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-best-of-chet-baker-sings/726137633",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/27/0d/ab/270dabec-a63f-00f0-b919-7ea01d59a14c/00077779293254.rgb.jpg/100x100bb.jpg"
+  },
+  "release:apple-726157248": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/the-man-machine-remastered/726157248",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/b7/c1/48/b7c1481a-5a92-4b71-ee35-ab7c890770da/5099996602256.jpg/100x100bb.jpg"
+  },
+  "release:apple-785232473": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/paranoid/785232473",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/be/27/91/be279120-2285-16c6-c7ba-9d6643d4a948/075992732727.jpg/100x100bb.jpg"
+  },
+  "release:apple-986713177": {
+    "credit": "Representative album cover via Apple Music",
+    "source": "https://music.apple.com/us/album/peter-gabriel-3-melt-remastered/986713177",
+    "url": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/f4/a5/7d/f4a57dc3-4941-5a90-e487-1781ed025cd6/dj.eknlykaw.jpg/100x100bb.jpg"
   }
 };

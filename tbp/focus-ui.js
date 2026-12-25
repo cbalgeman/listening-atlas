@@ -113,6 +113,8 @@
     viaMember: options.viaMember || "",
     compare: options.compare || "",
     compareTo: options.compareTo || "",
+    version: options.version || "",
+    priorVersion: options.priorVersion || "",
     pairId: options.pairId || "",
     query: options.query || "",
     limit: Number(options.limit) || 24,
@@ -136,6 +138,7 @@
       "personId",
       "compare",
       "compareTo",
+      "version",
       "pairId",
       "era",
       "groupBy",
@@ -397,8 +400,9 @@
     }
     function versionListen(item, info = versionInfo(item), label = "Listen") {
       if (!info.playable) return "";
-      const description = `Listen to ${info.artist}${info.release ? " on " + info.release : ""}`;
-      return `<button type="button" class="mf-version-listen" data-version-listen data-music-listen="${escape(idOf(item))}" data-version-caption="${escape([info.artist, info.release].filter(Boolean).join(" · "))}"${item.workMatch?.originalArtist ? " data-original-version" : ""} aria-pressed="false" aria-controls="music-player" aria-label="${escape(description)}"><span aria-hidden="true">▶</span> ${escape(label)}</button>`;
+      const action = window.MusicPlayback?.listenAction?.(idOf(item));
+      const description = `${action?.description || "Listen to"} ${info.artist}${info.release ? " on " + info.release : ""}`;
+      return `<button type="button" class="mf-version-listen" data-version-listen data-music-listen="${escape(idOf(item))}" data-version-caption="${escape([info.artist, info.release].filter(Boolean).join(" · "))}"${item.workMatch?.originalArtist ? " data-original-version" : ""} aria-pressed="false" aria-controls="music-player" aria-label="${escape(description)}"><span aria-hidden="true">${action?.icon || "♫"}</span> ${escape(action?.label || label)}</button>`;
     }
     function versionNode(item, side) {
       const info = versionInfo(item);
@@ -416,7 +420,7 @@
       const personCredit = typeOf(entity) === "person" && ["release", "release_group", "recording", "composition"].includes(typeOf(get(state.id)));
       return `<div class="mf-branch mf-branch-${side}">${personCredit ? "" : `<span class="mf-edge-label">${escape(relation + certainty(entity))}</span>`}${pivot(
         entity,
-        `${isAlbum ? sleeve(entity, "mf-node-sleeve") : `<span class="mf-node-mark" aria-hidden="true">${typeOf(entity) === "person" ? "●" : typeOf(entity) === "composition" ? "♮" : "♫"}</span>`}<span class="mf-node-copy">${personCredit ? "" : `<small>${escape(entityLabel(entity))}${entity.date && typeOf(entity) !== "person" ? ` · ${isAlbum ? albumYear(entity) : year(entity.date)}` : ""}</small>`}<strong>${escape(nameOf(entity))}</strong>${isAlbum ? `<small class="mf-billed">${escape(billing(entity))}</small>` : personCredit && relation !== "written by" ? `<small class="mf-credit-instrument">${escape(relation + certainty(entity))}</small>` : ""}</span><span class="mf-node-arrow" aria-hidden="true">↗</span>`,
+        `${isAlbum ? sleeve(entity, "mf-node-sleeve") : typeOf(entity) === "person" ? window.ListeningAtlas?.voiceDot?.(idOf(entity)) || "" : `<span class="mf-node-mark" aria-hidden="true">${typeOf(entity) === "composition" ? "♮" : "♫"}</span>`}<span class="mf-node-copy">${personCredit ? "" : `<small>${escape(entityLabel(entity))}${entity.date && typeOf(entity) !== "person" ? ` · ${isAlbum ? albumYear(entity) : year(entity.date)}` : ""}</small>`}<strong>${escape(nameOf(entity))}</strong>${isAlbum ? `<small class="mf-billed">${escape(billing(entity))}</small>` : personCredit && relation !== "written by" ? `<small class="mf-credit-instrument">${escape(relation + certainty(entity))}</small>` : ""}</span><span class="mf-node-arrow" aria-hidden="true">↗</span>`,
         "mf-map-node",
       )}</div>`;
     }
@@ -534,6 +538,12 @@
         right = contributors.map(person => [person, roleLabel(person) || "Performer"]);
       } else if (type === "recording") {
         const recording = index.track(state.id);
+        const album = representativeRelease(recording);
+        if (album && window.AtlasResonance)
+          featuredCover = pivot(album, sleeve(album, "mf-focus-sleeve", false),
+            "ar-jacket", `aria-label="Open album ${escape(nameOf(album))}"`);
+        else if (window.AtlasResonance)
+          featuredCover = `<span class="ar-jacket">${sleeve(recording, "mf-focus-sleeve")}</span>`;
         recordingArtist = versionArtists(recording);
         creditSummary = trackCredits(recording);
         const ownReleases = recordingAlbums(recording).map(item => [item, "Released on"]);
@@ -690,7 +700,7 @@
       const atlasMark = member || bandMark
         ? `<div class="at-vinyl" style="--voice:${member?.color || "#f4ead3"}" aria-hidden="true"></div>`
         : "";
-      return `<section class="mf-map"${type === "composition" ? ` data-composition-id="${escape(state.id)}"` : ""} aria-label="Connections around ${escape(entity?.name)}"><div class="mf-map-heading"><span class="mf-kicker">THE LISTENING MAP</span><span>${escape(albumType ? "Release / tracks / credits" : type === "composition" ? (editionListings ? "One composition / multiple listings" : "One composition / many performances") : type === "recording" ? "Recording / releases / credits" : mapTitle)}</span></div><div class="mf-map-layout"><svg class="mf-connections" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">${paths("left", visibleLeft)}${paths("right", visibleRight)}<circle cx="500" cy="210" r="7"/></svg>${leftSide ? leftSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${left.map(([item, relation]) => node(item, relation, "left")).join("")}</div></div>`}<div class="mf-center ${albumType ? "mf-center-album" : ""}">${albumType ? sleeve(entity, "mf-focus-sleeve", false) : featuredCover || atlasMark || `<div class="mf-focus-symbol ${type === "person" ? "mf-person-symbol" : ""}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>${type === "composition" ? "♮" : type === "recording" ? "♫" : ""}</span></div>`}<span class="mf-kicker">${escape(entityLabel(entity))}${certainty(entity)}</span>${albumType && window.AtlasListening ? `<h2>${escape(entity?.name)}</h2>` : `<h1 tabindex="-1">${escape(entity?.name)}</h1>`}${albumType ? `<div class="mf-billing">${list(index.billedArtists?.(state.id) || index.album(state.id).artists).map(a => pivot(a)).join(" &amp; ")}</div>` : escape(recordingArtist)}<p>${escape(count)}</p>${centerPlayer}${type === "recording" && window.AtlasListening ? window.AtlasListening.saveButton(index.track(state.id)) : ""}${creditSummary}${state.personId ? `<span class="mf-context-note">Following ${escape(nameOf(get(state.personId)))}</span>` : ""}</div>${rightSide ? rightSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${right.map(([item, relation]) => node(item, relation, "right")).join("")}</div></div>`}</div><div class="mf-map-foot"><span role="status">${escape(mapSummary)}</span><button type="button" class="mf-map-results" data-mf-action="${type === "composition" ? "versions" : "results"}">${type === "composition" ? "Recording timeline" : "View results"} ↓</button></div>${artistItems ? mapPager("mapLeft", state.mapLeft, artistItems.length, 4, mapTitle) : ""}</section>`;
+      return `<section class="mf-map"${type === "composition" ? ` data-composition-id="${escape(state.id)}"` : ""} aria-label="Connections around ${escape(entity?.name)}"><div class="mf-map-heading"><span class="mf-kicker">THE LISTENING MAP</span><span>${escape(albumType ? "Release / tracks / credits" : type === "composition" ? (editionListings ? "One composition / multiple listings" : "One composition / many performances") : type === "recording" ? "Recording / releases / credits" : mapTitle)}</span></div><div class="mf-map-layout"><svg class="mf-connections" viewBox="0 0 1000 420" preserveAspectRatio="none" aria-hidden="true">${paths("left", visibleLeft)}${paths("right", visibleRight)}<circle cx="500" cy="210" r="7"/></svg>${leftSide ? leftSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${left.map(([item, relation]) => node(item, relation, "left")).join("")}</div></div>`}<div class="mf-center ${albumType ? "mf-center-album" : ""}">${albumType ? sleeve(entity, "mf-focus-sleeve", false) : featuredCover || atlasMark || `<div class="mf-focus-symbol ${type === "person" ? "mf-person-symbol" : ""}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span>${type === "composition" ? "♮" : type === "recording" ? "♫" : ""}</span></div>`}<span class="mf-kicker">${escape(entityLabel(entity))}${certainty(entity)}</span>${(albumType && window.AtlasListening) || (type === "person" && !state.pairId && window.AtlasResonance) || (type === "composition" && window.AtlasVersions && versionCount) ? `<h2>${escape(entity?.name)}</h2>` : `<h1 tabindex="-1">${escape(entity?.name)}</h1>`}${albumType ? `<div class="mf-billing">${list(index.billedArtists?.(state.id) || index.album(state.id).artists).map(a => pivot(a)).join(" &amp; ")}</div>` : escape(recordingArtist)}<p>${escape(count)}</p>${centerPlayer}${type === "recording" && window.AtlasListening ? window.AtlasListening.saveButton(index.track(state.id)) : ""}${creditSummary}${state.personId ? `<span class="mf-context-note">Following ${escape(nameOf(get(state.personId)))}</span>` : ""}</div>${rightSide ? rightSide.html : `<div class="mf-map-side"><div class="mf-map-nodes">${right.map(([item, relation]) => node(item, relation, "right")).join("")}</div></div>`}</div><div class="mf-map-foot"><span role="status">${escape(mapSummary)}</span><button type="button" class="mf-map-results" data-mf-action="${type === "composition" ? "versions" : "results"}">${type === "composition" ? "Recording timeline" : "View results"} ↓</button></div>${artistItems ? mapPager("mapLeft", state.mapLeft, artistItems.length, 4, mapTitle) : ""}</section>`;
     }
     function sectionHeading(title, description, count) {
       return `<div class="mf-section-heading"><div><h2>${escape(title)}${Number.isFinite(count) ? `<span>${count}</span>` : ""}</h2>${description ? `<p>${escape(description)}</p>` : ""}</div></div>`;
@@ -1193,6 +1203,7 @@
       }
       if (!state.bandId && entity.type === "ensemble") state.bandId = entity.id;
       topControls = "";
+      let mountCareer;
       const panel = ["release", "release_group"].includes(entity.type)
         ? albumPanel()
         : entity.type === "recording"
@@ -1205,6 +1216,7 @@
                   model: focusModel,
                   index,
                   helpers: {
+                    mountCareer: fn => { mountCareer = fn; },
                     pivot,
                     card,
                     filters,
@@ -1245,20 +1257,38 @@
       const map = stage(focusModel);
       const restored = history.state?.musicFocus?.state?.id === state.id ? history.state.musicFocus.expanded : null;
       const isOpen = restored?.map || stageContainer?.querySelector?.(".la-map-toggle[open]")?.dataset.for === state.id;
-      const head = navigation() + (!listening ? topControls + map :
+      const work = entity.type === "composition";
+      const versions = work && listening && list(index.song(state.id, context()).interpretations)
+        .filter(matchesRole).filter(matchesPeriod);
+      const picker = versions?.length && window.AtlasVersions
+        ? listening.comparison(versions, state.id, state) : "";
+      const artist = entity.type === "person" && !state.pairId && window.AtlasResonance;
+      const pairMembers = state.pairId && window.ListeningAtlas?.members?.filter(m => m.id === state.id || m.id === state.pairId);
+      const together = window.AtlasTogether && state.id === window.ListeningAtlas?.band
+        ? '<a class="tg-shortcut" href="#together">Played together →</a>'
+        : window.AtlasTogether && pairMembers?.length === 2
+          ? `<a class="tg-shortcut" href="${window.AtlasTogether.address(pairMembers,"all")}">Played together · Add a musician →</a>` : "";
+      const head = navigation() + together + (!listening ? topControls + map :
+        picker ? topControls + picker + `<details class="la-map-toggle" data-for="${escape(state.id)}"${isOpen ? " open" : ""}><summary>Explore the composition map</summary>${map}</details>` :
         release ? albumIntro(index.album(state.id)) + `<div class="la-album-nav"><details class="la-map-toggle" data-for="${escape(state.id)}"${isOpen ? " open" : ""}><summary>Explore the album map</summary>${map}</details>
         <details class="la-filter-toggle"${state.role !== "all" || state.personId || state.era !== "all" || stageContainer?.querySelector?.(".la-filter-toggle[open]") ? " open" : ""}>
         <summary>Filter tracks</summary>${topControls}</details></div>` :
-        listening.starters(focusModel, state) + topControls + map);
+        (artist ? artist.artistHeader(entity, Boolean(mountCareer)) : "") + listening.starters(focusModel, state) + topControls + map);
       let discovery = "";
       if (listening && entity.type === "recording") discovery = listening.panel(index.track(state.id), member);
-      if (listening && entity.type === "composition") discovery = listening.comparison(
-        list(index.song(state.id, context()).interpretations).filter(matchesRole).filter(matchesPeriod));
+      if (listening && work && !picker) discovery = listening.comparison(versions);
       if (stageContainer) {
         stageContainer.innerHTML = head;
+        if (picker) {
+          const node = stageContainer.querySelector(".av-picker");
+          window.AtlasVersions.select(node, node.dataset.avCurrent);
+          node.querySelector("h1")?.setAttribute("tabindex", "-1");
+        }
         stageContainer.hidden = false;
       }
       root.innerHTML = `${stageContainer ? "" : head}<section class="mf-content" aria-label="Explore ${escape(entity.name)}">${discovery}${panel}</section>`;
+      const career = root.querySelector(".mf-career");
+      if (career) mountCareer?.(career, restored?.career);
       const extraCredits = root.querySelector?.(".mf-album-personnel");
       if (extraCredits) extraCredits.open = true;
       if (restored?.row && release) {
@@ -1276,6 +1306,7 @@
         requestAnimationFrame(() => {
           if (!destroyed) window.scrollTo(0, restoreScroll);
         });
+      window.AtlasResonance?.paint(state.id);
     }
     function saveCurrent() {
       const snapshot = {
@@ -1283,6 +1314,7 @@
         trail: [...trail],
         scroll: window.scrollY,
         expanded: {
+          career: root.querySelector(".mf-career")?.dataset.career,
           map: Boolean(stageContainer?.querySelector?.(".la-map-toggle[open]")),
           credits: Boolean(root.querySelector(".la-credits[open]")),
           row: root.querySelector(".la-reveal[open]")?.closest("[data-track]")?.dataset.track,
@@ -1298,9 +1330,15 @@
     function open(id, settings = {}) {
       if (!get(id)) return;
       const current = saveCurrent();
+      // Carry the recording the listener followed, even when the dock is
+      // playing a different version. Never select outside the linked work.
+      const source = settings.version || state.id;
+      const version = get(id)?.type === "composition" && get(source)?.type === "recording"
+        && index.song(id)?.interpretations?.some(t => t.id === source) ? source : "";
       const next = normalState(id, {
         bandId: state.bandId,
         ...settings,
+        version,
       });
       if (id !== state.id && !settings.replace)
         trail = [
@@ -1313,7 +1351,7 @@
         trail: [...trail],
         scroll:
           settings.scroll ??
-          (stageContainer?.parentElement || root).getBoundingClientRect().top + window.scrollY - 24,
+          (stageContainer ? 0 : root.getBoundingClientRect().top + window.scrollY - 24),
       };
       navigationCache.set(href(id, state), snapshot);
       history[settings.replace ? "replaceState" : "pushState"](
@@ -1342,7 +1380,7 @@
       ].some((key) => key in settings);
       state = normalState(state.id, {
         ...state,
-        ...(changesSet ? { mapLeft: 0, mapRight: 0, compare: "", compareTo: "" } : {}),
+        ...(changesSet ? { mapLeft: 0, mapRight: 0, compare: "", compareTo: "", version:"", priorVersion:"" } : {}),
         ...settings,
       });
       history.pushState(
@@ -1403,10 +1441,22 @@
       history.back();
     }
     function handleClick(event) {
+      const link = event.target.closest("a");
+      if (link?.dataset.viewPair || link?.hash?.startsWith("#together")) {
+        if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button)
+          saveCurrent();
+        return;
+      }
+      const anchor = event.target.closest(".av-picker a[href^='#focus=']");
+      if (anchor?.hash && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {
+        const id = new URLSearchParams(anchor.hash.slice(1)).get("focus");
+        if (get(id)) { event.preventDefault(); open(id,{bandId:state.bandId}); return; }
+      }
       const button = event.target.closest("button");
       if (!button || (!root.contains(button) && !stageContainer?.contains(button))) return;
       if (button.dataset.mfVersions) {
-        open(button.dataset.mfVersions, { scope: "all", bandId: state.bandId, role: "all", personId: "", era: "all" });
+        open(button.dataset.mfVersions, { scope: "all", bandId: state.bandId, role: "all", personId: "", era: "all",
+          version:button.closest("[data-track]")?.dataset?.track });
       } else if (button.dataset.mfOpen) {
         const id = button.dataset.mfOpen;
         const target = get(id);
@@ -1498,9 +1548,11 @@
               ?.focus({ preventScroll: true });
             break;
           }
+          case "career":
           case "results": {
-            const content = root.querySelector(".mf-content");
-            content?.scrollIntoView({ behavior: "smooth", block: "start" });
+            const content = root.querySelector(button.dataset.mfAction === "career" ? ".mf-career" : ".mf-content");
+            const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+            content?.scrollIntoView({ behavior: reduced ? "instant" : "smooth", block: "start" });
             content?.querySelector("h2")?.setAttribute("tabindex", "-1");
             content?.querySelector("h2")?.focus({ preventScroll: true });
             break;
@@ -1546,6 +1598,15 @@
           limit: 24,
         });
     }
+    function versionChanged(event) {
+      if (event.target.dataset.avWork !== state.id) return;
+      // Version swaps are one reading position. Back from an artist restores
+      // the pair, filters and scroll without stepping through every tap.
+      Object.assign(state, event.detail);
+      history.replaceState(history.state, "", href(state.id, state));
+      saveCurrent();
+    }
+    stageContainer?.addEventListener("atlas-version", versionChanged);
     stageContainer?.addEventListener("click", handleClick);
     stageContainer?.addEventListener("change", handleChange);
     root.addEventListener("click", handleClick);
@@ -1565,6 +1626,7 @@
       getState: () => ({ ...state }),
       destroy() {
         destroyed = true;
+        stageContainer?.removeEventListener("atlas-version", versionChanged);
         stageContainer?.removeEventListener("click", handleClick);
         stageContainer?.removeEventListener("change", handleChange);
         root.innerHTML = "";

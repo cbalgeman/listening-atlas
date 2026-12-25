@@ -269,6 +269,77 @@
     return [`${recorded} studio album${recorded === 1 ? "" : "s"}`,
       live && `${live} live album${live === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
   }
+  // Keep the full filtered selection in memory. Only the selected sleeve and
+  // personnel are mounted, independent of the paginated shelves and player.
+  function career(albums, artistId, index, helpers, roleName) {
+    const { escape, pivot, sleeve, year } = helpers;
+    const years = new Map();
+    const periodOf = album => year(album.date) || "Undated";
+    albums.forEach((album, i) => {
+      const key = periodOf(album);
+      if (!years.has(key)) years.set(key, i);
+    });
+    const atlas = root.ListeningAtlas;
+    const color = atlas?.members?.find(member => member.id === artistId)?.color;
+    const dots = [...years].map(([key, i]) =>
+      `<button type="button" data-career-year="${key}" aria-pressed="${i === 0}"><i></i>${key}</button>`
+    ).join("");
+    function detail(album) {
+      const date = year(album.date);
+      const when = !date ? "Undated" : album.dateBasis === "session" ? "Recorded " + date : "Released " + date;
+      const billing = index.billing?.(id(album)) || "";
+      const people = unique([...list(album.performers), ...list(album.releasePerformers)])
+        .filter(person => entity(person).type === "person")
+        .sort((a,b) => Number(id(b) === artistId) - Number(id(a) === artistId) || alpha(a,b));
+      const musician = person => {
+        const label = (atlas?.voiceDot?.(id(person)) || "") + escape(name(person));
+        return id(person) === artistId ? `<strong>${label}</strong>` : pivot(person, label, "mf-career-person");
+      };
+      const credits = people.slice(0, 6).map(musician).join("");
+      const more = people.length > 6 ? `<details><summary>${people.length - 6} more</summary>${people.slice(6).map(musician).join("")}</details>` : "";
+      return `${pivot(album, `${sleeve(album)}<span>
+        <small>${escape([when, roleName(album.focusedRoles)].filter(Boolean).join(" · "))}</small>
+        <strong>${escape(name(album))} ↗</strong>${escape(billing)}</span>`, "mf-career-release")}
+        <div class="mf-career-players">${credits ? `<small>Credited performers</small>${credits}${more}` : "<small>Individual performers not documented</small>"}</div>`;
+    }
+    helpers.mountCareer((panel, restored) => {
+      const rail = panel.querySelector(".mf-career-years");
+      const item = panel.querySelector(".mf-career-item");
+      const counter = panel.querySelector("output");
+      let current = 0;
+      function show(i) {
+        current = i;
+        const album = albums[i];
+        panel.dataset.career = id(album);
+        counter.textContent = `${i + 1} / ${albums.length}`;
+        const key = periodOf(album);
+        for (const button of rail.children) {
+          const active = button.dataset.careerYear === key;
+          button.setAttribute("aria-pressed", String(active));
+          if (active) {
+            const x = button.offsetLeft - rail.scrollLeft;
+            if (x < 0 || x + button.offsetWidth > rail.clientWidth)
+              rail.scrollLeft += x - (rail.clientWidth - button.offsetWidth) / 2;
+          }
+        }
+        item.innerHTML = detail(album);
+      }
+      panel.addEventListener("click", event => {
+        const button = event.target.closest("button");
+        if (button?.dataset.careerYear) show(years.get(button.dataset.careerYear));
+        if (button?.dataset.careerStep)
+          show((current + Number(button.dataset.careerStep) + albums.length) % albums.length);
+      });
+      show(Math.max(0, albums.findIndex(album => id(album) === restored)));
+    });
+    return `<section class="mf-career" aria-label="Career timeline"${color ? ` style="--career-color:${color}"` : ""}>
+      <header><h2>Career timeline</h2>${albums.length > 1 ? `
+        <button type="button" data-career-step="-1" aria-label="Previous release">←</button>
+        <output></output><button type="button" data-career-step="1" aria-label="Next release">→</button>` : "<output hidden></output>"}</header>
+      <div class="mf-career-years" role="group" aria-label="Browse by year"${years.size < 2 ? " hidden" : ""}>${dots}</div>
+      <div class="mf-career-item" aria-live="polite"></div>
+    </section>`;
+  }
   function render({ state, model, index, helpers }) {
     const {
       pivot,
@@ -511,7 +582,7 @@
             : "Recording connection";
           return pivot(
             project,
-            `<span class="mf-project-glyph" aria-hidden="true">${member ? "●" : "✳"}</span><span class="mf-kicker">${member ? "MUSICIAN" : "BAND / PROJECT"}</span><strong>${escape(name(project))}</strong><small>${escape(membership)}</small>${project.recordings.length ? `<small>${project.recordings.length} recording${project.recordings.length === 1 ? "" : "s"} · ${escape(timeline(project.recordings))}</small>` : ""}<span class="mf-project-arrow" aria-hidden="true">↗</span>`,
+            `<span class="mf-project-glyph" aria-hidden="true">${member ? root.ListeningAtlas?.voiceDot?.(id(project)) || "" : "✳"}</span><span class="mf-kicker">${member ? "MUSICIAN" : "BAND / PROJECT"}</span><strong>${escape(name(project))}</strong><small>${escape(membership)}</small>${project.recordings.length ? `<small>${project.recordings.length} recording${project.recordings.length === 1 ? "" : "s"} · ${escape(timeline(project.recordings))}</small>` : ""}<span class="mf-project-arrow" aria-hidden="true">↗</span>`,
             "mf-project-card",
           );
         })
@@ -566,7 +637,10 @@
       ],
     };
     const [emptyTitle, emptyText] = noResults[state.lens] || noResults.albums;
-    return `${filters(true, groupControl + audioControl + pairControl)}${pairPanel()}${sectionHeading(titles[state.lens], descriptions[state.lens], all.length)}${shown.length ? body : empty(emptyTitle, emptyText)}${all.length > shown.length ? `<button type="button" class="mf-load-more" data-mf-action="more" data-shown="${shown.length}">Show more ${escape(state.lens === "albums" ? releaseHeading.toLowerCase() : state.lens)} <span>${all.length - shown.length} remaining</span></button>` : ""}`;
+    const careerPanel = state.lens === "albums" && entity(model)?.type === "person" &&
+      !state.pairId && all.length && helpers.mountCareer
+      ? career(all, selected.artistId, index, helpers, roleName) : "";
+    return `${filters(true, groupControl + audioControl + pairControl)}${pairPanel()}${careerPanel}${sectionHeading(titles[state.lens], descriptions[state.lens], all.length)}${shown.length ? body : empty(emptyTitle, emptyText)}${all.length > shown.length ? `<button type="button" class="mf-load-more" data-mf-action="more" data-shown="${shown.length}">Show more ${escape(state.lens === "albums" ? releaseHeading.toLowerCase() : state.lens)} <span>${all.length - shown.length} remaining</span></button>` : ""}`;
   }
   root.MusicFocusArtist = { render, items, selection, bandAlbumSummary };
   if (typeof module !== "undefined" && module.exports)

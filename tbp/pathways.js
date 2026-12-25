@@ -40,7 +40,7 @@ function coverTile(id, variant = "", eager = false) {
       Array.from(e.id).reduce((total, c) => total + c.charCodeAt(0), 0) %
         hues.length
     ];
-  return `<span class="sleeve sleeve-${hue} ${variant}" aria-hidden="true">
+  return `<span class="sleeve sleeve-${hue} ${variant}" data-jacket="${esc(id)}" aria-hidden="true">
     <span class="sleeve-type">${esc(e.name)}</span>
     ${source ? `<img src="${esc(source)}"${item.fallback ? ` data-fallback="${esc(item.fallback)}"` : ""}${eager ? ' fetchpriority="high"' : ""} alt="" referrerpolicy="no-referrer" loading="${eager ? "eager" : "lazy"}" decoding="async">` : ""}
   </span>`;

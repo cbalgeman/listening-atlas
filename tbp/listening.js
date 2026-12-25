@@ -24,26 +24,43 @@
     const band = a && index.billedArtists(index.familyOf(a.id)).find(p => p.type === "ensemble" && p.name === source?.artist);
     const artist = (band && !t.artists.some(p=>p.type === "ensemble") && band.name)
       || t.artists.map(p => p.name).join(" & ") || (a && index.billing(a.id)) || source?.artist;
-    return [artist, a?.name, (a?.date || t.date)?.slice(0, 4)].filter(Boolean).join(" · ");
+    return [artist, a?.name === artist ? "" : a?.name, (a?.date || t.date)?.slice(0, 4)].filter(Boolean).join(" · ");
   };
   const mark = '<svg aria-hidden="true" width="17" height="19" viewBox="0 0 20 22"><path d="M4 2h12v17l-6-4-6 4z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
   function saveButton(t) {
     return `<button type="button" class="la-save" data-save="${esc(t.id)}" aria-pressed="${saved.has(t.id)}" aria-label="Listen later · ${esc(t.name)}" title="${saved.has(t.id) ? 'Remove from Listen later' : 'Save for later'}">${mark}</button>`;
   }
   function listen(t, text = "") {
-    return exact(t) ? `<button class="la-play" type="button" data-music-listen="${esc(t.id)}" data-version-caption="${esc(label(t))}" aria-label="Listen to ${esc(t.name)} · ${esc(label(t))}" aria-controls="music-player"><span aria-hidden="true">▶</span>${esc(text)}</button>` : "";
+    if (!exact(t)) return "";
+    const action = audio.listenAction(t.id);
+    return `<button class="la-play" type="button" data-music-listen="${esc(t.id)}" data-version-caption="${esc(label(t))}" title="${action.label}" aria-label="${action.description} ${esc(t.name)} · ${esc(label(t))}" aria-controls="music-player"><span aria-hidden="true">${action.icon}</span>${esc(text)}</button>`;
   }
-  function tile({track:t, label:why, reason, member}, i, savedView = false) {
-    const a = release(t);
+  function connectionLabel({member, explanation, label, destinationCredit}, omitName = false) {
+    if (destinationCredit) {
+      const {person, displayRole} = destinationCredit;
+      if (omitName) return esc(displayRole);
+      return (atlas.voiceDot?.(person.id) || "") + esc(person.name + " · " + displayRole);
+    }
+    return (member && atlas.voiceDot?.(member) || "") + esc(explanation || label);
+  }
+  function pairLink(from, t) {
+    if (!from || !root.AtlasSharing) return "";
+    const hash = root.AtlasSharing.fragment({pair:[from.id,t.id], id:from.id});
+    const caption = [from,t].map(track => track.name + " · " + label(track)).join(" and ");
+    return `<a class="la-pair" data-view-pair="${esc(t.id)}" href="${esc(hash)}"
+      aria-label="View pair · ${esc(caption)}">View pair <span aria-hidden="true">→</span></a>`;
+  }
+  function tile(choice, i, savedView = false, from, omitName = false) {
+    const {track:t, label:why, reason, member} = choice;
     const data = reason ? `data-suggestion="${reason}" data-position="${i + 1}" data-destination="${destination(t)}" data-member="${esc(member)}"` : "";
+    const role = why ? `<span class="la-why">${connectionLabel(choice, omitName)}</span>` : "";
     return `<div class="la-choice" ${data}>
-      ${why ? `<span class="la-why">${esc(why)}</span>` : ""}
+      ${from ? "" : role}
       <div class="la-choice-row">
-        ${a ? coverTile(a.id, "la-art") : ""}
         <button type="button" class="la-title" ${savedView ? "data-entity" : "data-mf-open"}="${esc(t.id)}">
-          <strong>${esc(t.name)} ↗</strong><small>${esc(label(t))}</small>
+          ${artwork(t.id,"la-art")}<span><strong>${esc(t.name)} ↗</strong><small>${esc(label(t))}</small></span>
         </button>${listen(t)}${saveButton(t)}
-      </div></div>`;
+      </div>${from ? `<div class="la-route">${role}${pairLink(from,t)}</div>` : ""}</div>`;
   }
   function status() {
     const count = saved.size;
@@ -110,14 +127,22 @@
       pages.set(key, {recent:recent.slice(-6), member, offset:0, comparing:context !== "recording"});
     }
     const options = pages.get(key);
-    const choices = engine.suggest(t.id, options);
-    if (!choices.length) return "";
-    const more = engine.suggest(t.id, {...options,offset:options.offset + 1}).length > 0;
-    const headline = context === "bridge" ? "Via The Bad Plus on " + (t.representativeAlbum?.name || t.name)
-      : context === "version" ? "From " + (t.representativeAlbum?.name || t.name) : "Follow the music";
+    const suggest = engine.journey;
+    const choices = suggest(t.id, options);
+    if (!choices.length) return context === "version" || context === "bridge" ? "" :
+      root.AtlasSharing?.button(t.id) || "";
+    const more = suggest(t.id, {...options,offset:options.offset + 1}).length > 0;
+    const compact = context === "version" && choices[0].member && choices.every(c => c.member === choices[0].member)
+      && root.AtlasVersions?.compactCredit(index, engine, t)?.person.id === choices[0].member;
+    const headline = compact ? "More with " + choices[0].destinationCredit.person.name
+      : context === "bridge" ? "Via The Bad Plus on " + (t.representativeAlbum?.name || t.name)
+      : "Follow the music";
     return `<section class="la-next" data-recs="${esc(t.id)}" data-member="${esc(member)}" data-context="${context}">
       <div class="la-section"><h2>${esc(headline)}</h2>${more || options.offset ? `<button type="button" class="la-more" data-next-page="${more ? options.offset + 1 : 0}">${more ? "Other picks ↻" : "First picks ↺"}</button>` : ""}</div>
-      <div class="la-grid">${choices.map((c,i)=>tile(c,i)).join("")}</div></section>`;
+      <div class="la-grid">${choices.map((c,i)=>tile(c,i,false,t,compact)).join("")}</div>
+      <div class="as-footer">
+      ${context !== "bridge" ? root.AtlasSharing?.button(t.id, choices.map(c => c.track.id)) || "" : ""}
+      </div></section>`;
   }
   function remember(id) {
     if (!id || recent.at(-1) === id) return;
@@ -129,10 +154,15 @@
     if (previousPage !== key) {
       const type = index.entity(id)?.type;
       const kind = id === atlas.band ? "band" : ["person","ensemble"].includes(type) ? "artist" :
-        ["release_group","release"].includes(type) ? "album" : type || (view === "opportunities" ? "home" : "other");
+        ["release_group","release"].includes(type) ? "album" :
+        ["recording","composition"].includes(type) ? type : view === "opportunities" ? "home" :
+        ["catalog","pathways","discover"].includes(view) ? view : "other";
       analytics.track("page_view", {view:kind});
       if (pending?.to !== id) pending = null;
-      if (type === "recording") remember(id);
+      if (type === "recording") {
+        remember(id);
+        root.AtlasJourney?.browsed(id);
+      }
       previousPage = key;
     }
     refresh();
@@ -144,11 +174,13 @@
   }
   function refresh() {
     status();
+    root.AtlasVersions?.connect?.(el(".av-picker"));
     observer?.disconnect();
     for (const list of all(".la-next")) observer?.observe(list);
     for (const button of all(".la-play")) button.setAttribute("aria-pressed", String(button.dataset.musicListen === audio.currentId?.()));
   }
   function origin(button) {
+    if (button?.dataset?.journeyOrigin) return button.dataset.journeyOrigin;
     if (button?.closest("[data-suggestion]")) return "suggestion";
     if (button?.closest("[data-version-listen], .mf-versions, .mf-listening-compare")) return "version";
     if (button?.closest(".la-album-row")) return "album";
@@ -156,7 +188,11 @@
   }
   function selected(id, button, previous, { sameDestination = false } = {}) {
     const t = index.track(id);
-    if (!t || !button || button.closest("#music-player")) return;
+    if (!t || !button) return;
+    const picker = el(".av-picker");
+    if (picker?.dataset?.avCurrent && picker.dataset.avCurrent !== id && button.matches("[data-version-listen]"))
+      chooseVersion(picker, id, false);
+    if (button.closest("#music-player") && !button.dataset?.journeyOrigin) return;
     const from = button.matches("[data-version-listen]") ?
       button.closest("[data-composition-id]")?.dataset.compositionId : undefined;
     const different = previous !== id && !sameDestination;
@@ -183,8 +219,7 @@
   function lineup(t) {
     const people = t.performers.filter(p => p.type === "person");
     const items = (title, group) => group.length ? `<div><small>${title}</small>${group.map(p => {
-      const m = atlas.members.find(x=>x.id===p.id);
-      return `<button type="button" data-mf-open="${esc(p.id)}">${m ? `<i style="--voice:${m.color}"></i>` : ""}${esc(p.name)}</button>`;
+      return `<button type="button" data-mf-open="${esc(p.id)}">${atlas.voiceDot?.(p.id) || ""}${esc(p.name)}</button>`;
     }).join("")}</div>` : "";
     const onAlbum = index.albumPersonnel(t);
     return `<div class="la-lineup"><b>${esc(label(t))}</b>${items(onAlbum.length ? "Confirmed on this track" : "Played by", people)}${items("Written by", t.writers)}${items(people.length ? "Also credited on the album" : "Album personnel", onAlbum)}${onAlbum.length ? "<small>The album credits don’t specify tracks for these musicians.</small>" : !people.length ? "<small>Individual performers haven’t been documented.</small>" : ""}</div>`;
@@ -196,17 +231,42 @@
     // labeled step through the band's interpretation keeps the credits honest.
     const via = versions.find(v => v.id !== t.id && inBand(v) &&
       v.workMatch?.matchStatus === "documented" && v.workMatch.originalArtist !== true);
-    if (!via || !versions.some(v => v.id === t.id && v.workMatch?.matchStatus === "documented")) return "";
-    return panel(via, "", "bridge");
+    const share = root.AtlasSharing?.button(t.id) || "";
+    if (!via || !versions.some(v => v.id === t.id && v.workMatch?.matchStatus === "documented")) return share;
+    return share + panel(via, "", "bridge");
   }
-  function comparison(versions) {
+  function comparison(versions, workId, state = {}) {
+    if (workId && root.AtlasVersions && versions.length)
+      return root.AtlasVersions.render({index, engine, workId, versions, fromVersion, href:focusLink,
+        selectedId:state.version || audio.currentId?.(), previousId:state.priorVersion});
     const t = versions.find(x => x.id === audio.currentId?.()) || versions.find(x => x.workMatch?.originalArtist) || versions[0];
     if (!t) return "";
     return `<div id="la-composition">${lineup(t)}${fromVersion(t, versions)}</div>`;
   }
+  function chooseVersion(button, version, browse = true) {
+    const picker = button.closest(".av-picker");
+    if (!picker || !root.AtlasVersions) return;
+    const priorVersion = picker.dataset.avCurrent;
+    const id = root.AtlasVersions.select(button, version);
+    if (!id || id === priorVersion) return;
+    picker.dispatchEvent(new CustomEvent("atlas-version", {bubbles:true, detail:{version:id, priorVersion}}));
+    if (browse) root.AtlasJourney?.browsed(id, picker.dataset.avWork);
+    refresh();
+    audio.syncComposition();
+  }
+  function artwork(trackId, variant) {
+    const track = index?.track(trackId);
+    if (!track) return "";
+    const album = release(track);
+    return coverTile(root.coverForRecording?.(track, album) || album?.id || track.id,
+      variant, variant === "aj-sleeve" || variant === "as-cover");
+  }
   function init(graph) {
     index = graph;
-    engine = root.AtlasDiscovery.create(index, audio.resolve, atlas);
+    const resolve = Object.assign(id => audio.resolve(id), {choices:audio.choices, trackIds:audio.trackIds});
+    engine = root.AtlasDiscovery.create(index, resolve, atlas);
+    audio.attachQueue?.(root.AtlasQueue?.create(index, engine, audio));
+    root.AtlasJourney?.init(index, engine);
     try {
       const ids = JSON.parse(localStorage.getItem(savedKey) || "[]");
       if (Array.isArray(ids)) saved = new Set(ids.filter(id => typeof id === "string" && index.track(id)));
@@ -233,6 +293,7 @@
     document.addEventListener("click", event => {
       const b = event.target.closest("button, a");
       if (!b) return;
+      if (b.dataset.avSelect) return chooseVersion(b);
       if (b.closest("#saved-dialog") && (b.dataset.entity || b.dataset.musicListen)) el("#saved-dialog").close();
       if (b.dataset.save) return toggleSave(b);
       const set = b.closest(".la-next");
@@ -252,7 +313,8 @@
         const {suggestion:reason, position, destination} = choice.dataset;
         const musician = atlas.members.find(m => m.id === choice.dataset.member)?.key;
         analytics.track("suggestion_followed", {reason, position:Number(position), destination, musician});
-        pending = {from:set.dataset.recs, to:b.dataset.musicListen || b.dataset.mfOpen, reason};
+        pending = b.hasAttribute("data-view-pair") ? null :
+          {from:set.dataset.recs, to:b.dataset.musicListen || b.dataset.mfOpen || b.dataset.ajNext || b.dataset.ajPlayNext, reason};
       } else if (b.matches("a[href], [data-mf-open], [data-mf-versions], [data-entity]")) pending = null;
       if (b.matches("a[href]")) {
         const host = b.hostname;
@@ -262,5 +324,5 @@
     }, true);
     status();
   }
-  root.AtlasListening = {init, saveButton, listen, starters, panel, selected, page, refresh, comparison};
+  root.AtlasListening = {init, saveButton, listen, starters, panel, selected, page, refresh, comparison, label, destination, artwork, connectionLabel, pairLink};
 })(window);

@@ -674,14 +674,19 @@ function render() {
     catalog,
     audit,
     opportunities: window.ListeningAtlas.home,
+    discover: window.AtlasJourney.render,
+    together: () => window.AtlasTogether.render(focusIndex),
     pathways: opportunities,
     exports: exportsView,
   };
   const mapOpen = state.view === "dna";
   const home = state.view === "opportunities";
+  const discover = state.view === "discover";
+  document.body.classList.toggle("aj-open", discover);
   document.body.classList.toggle("at-home", home);
   document.body.classList.toggle("at-map", mapOpen);
-  $(".sidebar").hidden = home || mapOpen;
+  document.body.classList.toggle("at-together", state.view === "together");
+  $(".sidebar").hidden = home || mapOpen || discover || state.view === "together";
   if (mapOpen) {
     if (focusController) focusController.sync();
     else {
@@ -716,6 +721,8 @@ function render() {
     const upgraded = home && window.ListeningAtlas.finishOpening($("#content"), entry?.keepPicks);
     if (!upgraded) $("#content").innerHTML = home
       ? window.ListeningAtlas.home(entry?.keepPicks) : views[state.view]();
+    if (discover) window.AtlasJourney.enter();
+    if (state.view === "together") window.AtlasTogether.wire($("#content"), focusIndex);
     if (home) {
       window.ListeningAtlas.wire($("#content"));
       if (window.requestIdleCallback) window.requestIdleCallback(warmCatalog);
@@ -742,6 +749,8 @@ function render() {
     catalog: "Catalog",
     audit: "Attribution audit",
     opportunities: "Atlas",
+    discover: "Follow the music",
+    together: "Played together",
     pathways: "Discovery pathways",
     exports: "Exports & sources",
   };
@@ -749,10 +758,12 @@ function render() {
     (mapOpen ? name(focusController.getState().id) : titles[state.view]) + " · Listening Atlas";
   window.AtlasListening.page(mapOpen ? focusController.getState().id : "", state.view);
   window.MusicPlayback.syncComposition();
+  if (!mapOpen) window.AtlasResonance?.paint(state.view);
 }
 function route() {
   if (!state.data) return showOpening();
-  const fragment = location.hash.slice(1);
+  const shared = location.hash.startsWith("#discover?");
+  const fragment = shared ? "discover" : location.hash.startsWith("#together?") ? "together" : location.hash.slice(1);
   const alias = window.ListeningAtlas.destination(location.hash);
   const currentId = alias || new URLSearchParams(fragment).get("focus");
   if (currentId && state.data.subjects.includes(currentId)) {
@@ -760,10 +771,12 @@ function route() {
     $("#subject").value = currentId;
   }
   const previous = state.view;
+  if (shared || previous === "discover") window.AtlasJourney.route(location.hash);
+  if (previous === "discover" && fragment !== "discover") window.MusicPlayback.minimize(true);
   state.view = alias || fragment.startsWith("focus=")
     ? "dna"
     : fragment || "opportunities";
-  if (state.view !== "dna" && !["catalog","audit","overview","pathways","exports"].includes(state.view))
+  if (state.view !== "dna" && !["catalog","audit","overview","pathways","exports","discover","together"].includes(state.view))
     state.view = "opportunities";
   const openingHome = state.view === "opportunities" && $("#content").querySelector("[data-opening-home]");
   if (!openingHome && (state.view !== "dna" || previous !== "dna" || alias)) window.scrollTo(0, 0);
@@ -953,8 +966,8 @@ $("#atlas-privacy").addEventListener("click", () => {
   const analytics = window.AtlasAnalytics;
   const active = analytics?.enabled();
   showDialog(`<section class="at-about"><h2 id="detail-title">Privacy</h2>
-    <p>Listen later and your preferred service are stored in this browser. Recent selections help choose suggestions while you explore.</p>
-    <p>${active ? "The Atlas uses PostHog to count views, searches, saves and listening choices. A temporary identifier groups activity within this tab. A suggestion can include the musician whose credit you followed. The Atlas sends no search text, visitor names, recording IDs or session replays. PostHog receives network information with requests." : "Atlas usage analytics are off on this site."}</p>
+    <p>This browser remembers Listen later, your preferred service and up to 50 recent selections. Open Recent to revisit or clear them. Recent picks help vary the suggestions.</p>
+    <p>${active ? "The Atlas uses PostHog to count section views, searches, saves, listening choices and preview starts the player can confirm. Temporary identifiers group activity within this tab. A suggestion can include the musician whose credit you followed. The Atlas sends no search text, visitor names, recording IDs or session replays. PostHog receives network information with requests." : "Atlas usage analytics are off on this site."}</p>
     ${active ? '<label><input type="checkbox" id="privacy-opt-out"> Turn off usage analytics on this browser</label><p id="privacy-status" role="status"></p>' : ""}
     <p>Artwork and music players connect to their respective services. They may receive information such as your IP address. Your music service controls playback and sign-in.</p></section>`);
   if (active) {
@@ -987,11 +1000,12 @@ function showOpening() {
 // Keep both successful and still-pending reads across a retry. A failed
 // response is evicted, and a change of catalog generation invalidates all.
 const catalogFiles = new Map();
+let useCompact = true;
 function catalogFile(name, part = false, expectedHash = "") {
   if (catalogFiles.has(name)) return catalogFiles.get(name);
   const request = (async () => {
     const response = await fetch(name, {
-      headers: { Accept: "application/json" }, cache:"no-cache",
+      headers: { Accept: "application/json" }, cache:expectedHash && name.includes("?v=") ? "force-cache" : "no-cache",
       signal: globalThis.AbortSignal?.timeout?.(30000),
     });
     if (!response.ok) throw new Error(`Could not load ${name} (HTTP ${response.status})`);
@@ -1015,8 +1029,35 @@ function catalogFile(name, part = false, expectedHash = "") {
   });
   return request;
 }
+async function fastCatalog() {
+  const {catalog,connections}=document.documentElement.dataset;
+  if (!useCompact || !staticDemo || !globalThis.crypto?.subtle ||
+      ![catalog,connections].every(hash=>/^[a-f0-9]{64}$/.test(hash))) return null;
+  const file = (name,hash)=>catalogFile(name+"?v="+hash.slice(0,16),false,hash);
+  try {
+    const [manifest,compact]=await Promise.all([
+      file("catalog.json",catalog), file("catalog-connections-1.json",connections).catch(()=>null),
+    ]);
+    // The validated manifest is also usable with the standard hashed parts.
+    catalogFiles.set("catalog.json",Promise.resolve(manifest));
+    if (!compact) { useCompact=false; return null; }
+    const [details,rows]=compact;
+    if (!manifest.parts?.relations || !Array.isArray(details) || !Array.isArray(rows)) return null;
+    const entities=manifest.entities;
+    const relations=rows.map(([subject,predicate,object,evidence,code])=>{
+      if (!details[code]) throw new Error("Missing relation details");
+      return {subject:entities[subject].id,predicate,object:entities[object].id,evidence,detail:details[code]};
+    });
+    return {...manifest,relations,parts:{}};
+  } catch {
+    // Missing optional asset, stale CDN entry or mixed upload. Never combine
+    // entity positions from one generation with relations from another.
+    useCompact=false;
+    return null;
+  }
+}
 async function readCatalog() {
-  const data = {...await catalogFile(staticDemo ? "catalog.json" : "api/explore")};
+  const data = await fastCatalog() || {...await catalogFile(staticDemo ? "catalog.json" : "api/explore")};
   if (staticDemo && data.parts) {
     await Promise.all(Object.entries(data.parts).map(async ([key, names]) => {
       const parts = await Promise.all(names.map(name => catalogFile(name, true, data.partHashes?.[name])));
@@ -1063,6 +1104,7 @@ async function init() {
     window.MusicPlayback.init(focusIndex);
     window.AtlasAnalytics?.init();
     window.AtlasListening.init(focusIndex);
+    window.AtlasResonance?.init(focusIndex);
     $("#open-search").disabled = false;
     entities = focusIndex.entities;
     evidence = new Map(data.evidence.map((e) => [e.id, e]));

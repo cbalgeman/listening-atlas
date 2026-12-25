@@ -499,16 +499,22 @@
     );
   const providerName = (source) =>
     ({ apple: "Apple Music", spotify: "Spotify", bandcamp: "Bandcamp" })[source.provider] || source.provider;
+  // Localize only the presentation URL. A different storefront may not
+  // have the same edition. Keep the catalog ID and provider key intact.
+  function applePlayerURL(value, embed = false) {
+    const url = new URL(value);
+    const storefront = url.pathname.split("/")[1];
+    const language = { de:"en-GB", fr:"en-GB", jp:"en-US", mx:"en-US" }[storefront];
+    if (language) url.searchParams.set("l", language);
+    if (embed) url.hostname = "embed.music.apple.com";
+    return url.href;
+  }
   function embedURL(source) {
     if (source.provider === "bandcamp")
       return `https://bandcamp.com/EmbeddedPlayer/v=2/${source.kind === "track" ? "track" : "album"}=${source.providerId}/size=large/tracklist=false/artwork=small/`;
     if (source.provider === "spotify")
       return `https://open.spotify.com/embed/${source.kind === "track" ? "track" : "album"}/${source.providerId}`;
-    if (source.provider === "apple")
-      return source.url.replace(
-        "https://music.apple.com/",
-        "https://embed.music.apple.com/",
-      );
+    if (source.provider === "apple") return applePlayerURL(source.url, true);
     return "";
   }
   function appleAlbumURL(value) {
@@ -567,6 +573,7 @@
   function setPreference(value) {
     if (value !== "" && !providers.has(value)) return false;
     preferredProvider = value;
+    apple?.clearPreference();
     try { if (value) root.document && root.localStorage?.setItem(preferenceKey, value); else root.document && root.localStorage?.removeItem(preferenceKey); } catch {}
     // Refresh labels without touching the active provider iframe or route.
     root.document?.querySelectorAll?.("[data-music-control]").forEach((element) => { element.outerHTML = control(element.dataset.musicControl); });
@@ -702,6 +709,7 @@
       return scoped.find((s) => s.provider === preferred) || scoped[0];
     };
     resolver.choices = choices;
+    resolver.trackIds = () => direct.keys();
     resolver.supportLinks = (id) => {
       const entity = index?.entity(id);
       if (!entity || !["recording", "release", "release_group"].includes(entity.type)) return [];
@@ -732,16 +740,13 @@
     current = null,
     currentDestination = null,
     currentRecording = null,
+    currentListing = null,
     currentCaption = "",
+    versionQueue = null,
+    program, upcoming, apple, autoplay = false,
     bound = false,
     returnFocus = null,
     minimized = false;
-  function sourceLabel(source) {
-    const album = source.match === "album";
-    return source.provider === "apple" ? album ? `Preview ${source.releaseNoun}` : "Preview track"
-      : source.provider === "spotify" ? album ? `Spotify ${source.releaseNoun} player` : "Spotify player"
-      : album ? `Listen to ${source.releaseNoun}` : "Listen";
-  }
   function playerDestination(source) {
     const service = providerName(source);
     if (source.provider === "bandcamp") {
@@ -752,7 +757,8 @@
     const target = providerURL(source.url, source.provider, source.kind);
     if (!target) return null;
     const scope = source.match === "album" ? ` ${source.releaseNoun}` : "";
-    return { url: target.url, label: `Open${scope} in ${service}` };
+    return { url: source.provider === "apple" ? applePlayerURL(target.url) : target.url,
+      label: `Open${scope} in ${service}` };
   }
   function serviceOptions(id, active, tracksOnly = false) {
     const values = (resolve.choices?.(id) || []).filter(s => !tracksOnly || s.match === "track");
@@ -761,17 +767,29 @@
     const searches = (resolve.searchLinks?.(id) || []).filter((s) => !services.some((v) => v.provider === s.provider)).map((s) => `<a href="${escape(s.url)}" target="_blank" rel="noopener noreferrer">Search ${escape(providerName(s))}<small>Unverified search results</small></a>`).join("");
     return buttons + searches;
   }
+  // Reviewed off-site leads. Keep these out of resolver choices, recommendation
+  // queues and playback counts. A related single is not a confirmed promo match.
+  function relatedLink(id) {
+    if (id === "mb:913644a7-edd1-4a2b-9859-e244faa8f5d4")
+      return '<a href="https://www.bridgeboymusic.com/electricbill/index.htm" target="_blank" rel="noopener noreferrer">Bill Carrothers’ album page ↗</a>';
+    if (id === "mb:7f41be57-a3e8-4f3e-956e-1472edd49367")
+      return '<a href="https://music.apple.com/us/album/stacks-of-cash-bonus-track/192862865?i=192863008" target="_blank" rel="noopener noreferrer">Related single · Stacks of Cash on Apple Music ↗</a>';
+    return "";
+  }
   function control(id) {
-    const source = resolve(id);
+    const source = listenSource(id, undefined, true);
     const options = serviceOptions(id, source);
     if (!source) {
-      const support = supportControl(id);
+      const support = relatedLink(id) + supportControl(id);
       return options || support ? `<span class="music-listen-group music-without-player" data-music-control="${escape(id)}">${options ? `<details class="music-service-options music-search-fallback"><summary aria-label="Find audio services">Find audio</summary><div>${options}</div></details>` : ""}${support}</span>` : `<span class="listen-unavailable">Listening link unavailable</span>`;
     }
-    const label = sourceLabel(source);
+    const action = listenAction(id);
+    const label = action.direct ? "Play preview"
+      : source.match === "album" ? `Open ${source.releaseNoun} player`
+      : source.editionMatch ? "Open digital edition" : "Open player";
     const detail = `${source.title}${source.albumTitle ? " · " + source.albumTitle : ""} · ${providerName(source)}`;
     const choice = options ? `<details class="music-service-options"><summary aria-label="Choose a listening service">Services</summary><div>${options}</div></details>` : "";
-    return `<span class="music-listen-group" data-music-control="${escape(id)}"><button type="button" class="music-listen" data-music-listen="${escape(id)}" aria-controls="music-player" aria-label="${escape(label + ": " + detail)}"><span aria-hidden="true">▶</span> ${label}<small>${escape(source.match === "album" ? source.title : providerName(source))}</small></button>${choice}</span>`;
+    return `<span class="music-listen-group" data-music-control="${escape(id)}"><button type="button" class="music-listen" data-music-listen="${escape(id)}" aria-controls="music-player" aria-label="${escape(label + ": " + detail)}"><span aria-hidden="true">${action.icon}</span> ${label}<small>${escape(source.match === "album" ? source.title : providerName(source))}</small></button>${choice}</span>`;
   }
   function supportControl(id) {
     const product = resolve.supportLinks?.(id)?.[0];
@@ -790,6 +808,14 @@
     return resolve.choices(id).find(choice => choice.match === "track" && choice.streamable !== false
       && scopeRank(choice) === scopeRank(source) && choice.previewUrl) || source;
   }
+  const headphones = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 16a3 3 0 0 1 3-3h2v8H6a3 3 0 0 1-3-3zM21 16a3 3 0 0 0-3-3h-2v8h2a3 3 0 0 0 3-3z"/></svg>';
+  function listenAction(id) {
+    if (apple?.prefers(id)) return {direct:true,icon:"▶",label:"Play",description:"Play on Apple Music ·"};
+    const source = listenSource(id, undefined, true);
+    if (source?.match === "track" && source.previewUrl && current !== "track|" + sourceKey(source) + "|provider")
+      return { direct:true, icon:"▶", label:"Play", description:"Play preview of" };
+    return { direct:false, icon:headphones, label:"Open player", description:"Open player for" };
+  }
   function compositionState(trigger = returnFocus) {
     // A filtered timeline or the home listening feature owns the queue.
     // Map controls duplicate recordings and never establish a stale queue.
@@ -799,13 +825,36 @@
       || (trigger?.isConnected !== false && trigger?.closest?.(local))
       || root.document?.querySelector?.(local);
     const compositionId = timeline?.dataset?.compositionId;
-    if (!compositionId) return { buttons: [], queue: [], keysById: new Map(), compositionId: null };
+    if (!compositionId) return { buttons: [], timelineButtons: [], compositionId: null };
     const map = Array.from(root.document?.querySelectorAll?.(".mf-map[data-composition-id]") || [])
       .find(element => element.dataset.compositionId === compositionId);
     const selector = "[data-version-listen][data-music-listen]";
-    const timelineButtons = Array.from(timeline.querySelectorAll?.(selector) || []);
+    const timelineButtons = Array.from(timeline.querySelectorAll?.(selector) || [])
+      .filter(button => !button.closest?.(".av-picker"));
     const mapButtons = Array.from(map?.querySelectorAll?.(selector) || []);
-    const buttons = [...timelineButtons, ...mapButtons];
+    const pickerButtons = Array.from(root.document?.querySelectorAll?.(".av-picker [data-version-listen][data-music-listen]") || [])
+      .filter(button => button.closest("[data-composition-id]")?.dataset.compositionId === compositionId);
+    const buttons = [...timelineButtons, ...mapButtons, ...pickerButtons];
+    const original = timelineButtons.find(button => button.hasAttribute?.("data-original-version"))
+      || mapButtons.find(button => button.closest?.(".mf-center"));
+    return { buttons, timelineButtons, originalId: original?.dataset.musicListen, compositionId };
+  }
+  function activeQueue(state) {
+    // Only the originating timeline may revise its filters/order. Keep shallow,
+    // detached controls so stepping off-page never touches a removed view, and
+    // resolve the current provider preference again for every explicit step.
+    if (currentRecording && state.compositionId && (versionQueue
+      ? versionQueue.compositionId === state.compositionId
+      : state.timelineButtons.some(button => button.dataset.musicListen === currentRecording))) {
+      versionQueue = {
+        compositionId: state.compositionId,
+        timelineButtons: state.timelineButtons.map(button => button.cloneNode(false)),
+        originalId: state.originalId,
+      };
+    }
+    const { timelineButtons, originalId } = versionQueue && versionQueue.compositionId !== state.compositionId
+      ? versionQueue : state;
+    if (!currentRecording) return { queue: [], index: -1 };
     const queue = [];
     const seen = new Set(), keysById = new Map();
     for (const button of timelineButtons) {
@@ -818,18 +867,13 @@
       seen.add(key);
       queue.push({ button, key });
     }
-    const original = timelineButtons.find(button => button.hasAttribute?.("data-original-version"))
-      || mapButtons.find(button => button.closest?.(".mf-center"));
-    const originalKey = keysById.get(original?.dataset.musicListen);
+    const originalKey = keysById.get(originalId);
     const originalIndex = queue.findIndex(entry => entry.key === originalKey);
     if (originalIndex > 0) queue.unshift(...queue.splice(originalIndex, 1));
-    return { buttons, queue, keysById, compositionId };
-  }
-  function activeQueue(state) {
-    const anchor = state.keysById.get(currentRecording);
+    const anchor = keysById.get(currentRecording);
     // An explicit service choice can use a destination another listing opens by default.
-    const queue = state.queue.filter(entry => entry.key === anchor || entry.key !== currentDestination);
-    return { queue, index: queue.findIndex(entry => entry.key === anchor) };
+    const stops = queue.filter(entry => entry.key === anchor || entry.key !== currentDestination);
+    return { queue: stops, index: stops.findIndex(entry => entry.key === anchor) };
   }
   function syncComposition() {
     if (!host) return;
@@ -840,21 +884,108 @@
     for (const button of buttons) {
       button.setAttribute("aria-pressed", String(button.dataset.musicListen === currentRecording));
     }
+    // A highlighted version is the one being read. Mark the independent
+    // player location even if the listener has switched to another jacket.
+    for (const tab of root.document?.querySelectorAll?.(".av-rack [data-av-select]") || []) {
+      const active = tab.dataset.avSelect === currentRecording;
+      tab.dataset.inPlayer = String(active);
+      const title = tab.getAttribute("title");
+      if (title) tab.setAttribute("aria-label", title + (active ? " · In player" : ""));
+    }
     const steps = host.querySelector(".music-version-steps");
-    if (steps) steps.hidden = index < 0 || queue.length < 2;
+    if (steps) steps.hidden = !!apple?.active() || index < 0 || queue.length < 2;
+    updateNext(queue, index);
+  }
+  function appleProgram(mode) {
+    if (!program || !currentRecording) return [];
+    const {queue,index}=activeQueue(compositionState());
+    return program.appleSequence(currentRecording,{
+      mode, versions:{ids:queue.map(item=>item.button.dataset.musicListen),index},
+      resolve:id=>apple.exact(id)?.providerId
+    });
+  }
+  // A real SDK item change updates the dock and Recently played without
+  // replacing the album, comparison, scroll position or keyboard focus.
+  function appleTrack(entry,source) {
+    if (!source || source.providerId!==entry.providerId) return;
+    currentListing=currentRecording=entry.id;
+    currentDestination=sourceKey(source);
+    current="track|"+currentDestination+"|kit";
+    currentCaption="";
+    program.select(entry.id);
+    const label=host.querySelector("#music-player-title");
+    label.textContent=[entry.label,source.albumTitle].filter(Boolean).join(" · ");
+    const line=host.querySelector(".music-recording-caption");
+    line.hidden=false;
+    line.textContent=source.artist || entry.reason;
+    const link=host.querySelector("[data-music-destination]");
+    const target=playerDestination(source);
+    if(link) {
+      link.hidden=!target;
+      if(target) link.href=target.url;
+    }
+    updateListingOptions(entry.id,source,false);
+    syncComposition();
+    root.AtlasListening?.refresh();
+    root.AtlasJourney?.browsed?.(entry.id);
+    root.AtlasJourney?.sync?.();
+  }
+  function updateNext(queue, index) {
+    if (!program) return;
+    const bar = host.querySelector(".music-up-next");
+    upcoming = null;
+    if (!bar) return;
+    const ids = queue.map(entry=>entry.button.dataset.musicListen);
+    const item = currentRecording && program.next(currentRecording, {ids,index});
+    bar.hidden = !item;
+    if (!item) {
+      bar.replaceChildren();
+      delete bar.dataset.signature;
+      return;
+    }
+    const source = listenSource(item.id, undefined, true);
+    const canAuto = !!(host.querySelector("audio") && source?.previewUrl && !source.editionMatch);
+    upcoming = {...item,canAuto};
+    const signature = JSON.stringify(upcoming);
+    if (bar.dataset.signature === signature) return;
+    bar.dataset.signature = signature;
+    const auto = canAuto ? `<label><input type="checkbox" data-queue-auto ${autoplay ? "checked" : ""}>Autoplay previews</label>` : "";
+    const version = item.kind === "versions";
+    const title = escape(item.label);
+    const action = source?.previewUrl ? "Play next preview" : "Open next player";
+    bar.innerHTML = `<div class="music-up-line">
+      ${root.AtlasListening.artwork(item.id,"music-up-art")}
+      <div aria-live="polite" aria-atomic="true"><small>Up next · ${escape(item.reason)}</small><strong title="${title}">${title}</strong></div>
+      ${version ? "" : `<button type="button" data-queue-next aria-label="${action} · ${title}" title="${action}">Next →</button>`}
+      </div>${auto}`;
+  }
+  function advance(automatic) {
+    if (!upcoming || !currentRecording) return false;
+    const {id,canAuto} = upcoming;
+    const source = listenSource(id, undefined, true);
+    if (source?.match !== "track" || source.editionMatch || source.streamable === false ||
+        sourceKey(source) === currentDestination || (automatic && (!canAuto || !source.previewUrl))) return false;
+    const button = host.querySelector("[data-queue-next]") || host.querySelector("[data-queue-auto]");
+    if (!button) return false;
+    open(id, button, undefined, {advance:true,automatic});
+    return currentRecording === id;
   }
   function releasePreview() {
     const audio = host?.querySelector("audio");
     if (!audio) return;
-    audio.onerror = audio.onplaying = null;
+    audio.onerror = audio.onplaying = audio.onended = audio.onemptied = null;
     audio.pause();
     audio.removeAttribute("src");
     audio.load();
   }
   function close() {
     if (!host) return;
+    apple?.stop();
     // Removing the one provider frame stops its stream, including after a route hop.
     releasePreview();
+    program?.reset();
+    upcoming = null;
+    autoplay = false;
     host.replaceChildren();
     host.hidden = true;
     root.document.body.classList.remove("has-music-player");
@@ -863,9 +994,12 @@
     current = null;
     currentDestination = null;
     currentRecording = null;
+    currentListing = null;
     currentCaption = "";
+    versionQueue = null;
     syncComposition();
     root.AtlasListening?.refresh();
+    root.AtlasJourney?.sync?.();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
     else {
       const replacement = compositionState().buttons.find(button => button.dataset.musicListen === returnFocus?.dataset?.musicListen);
@@ -885,8 +1019,8 @@
     );
     const frame = host.querySelector("iframe") || host.querySelector("audio");
     // Hide only the existing frame's presentation: never replace or reload it.
-    frame.setAttribute("aria-hidden", String(minimized));
-    frame.setAttribute("tabindex", minimized ? "-1" : "0");
+    frame?.setAttribute("aria-hidden", String(minimized));
+    frame?.setAttribute("tabindex", minimized ? "-1" : "0");
     if (minimized) root.document.body.classList.add("music-player-minimized");
     else root.document.body.classList.remove("music-player-minimized");
   }
@@ -905,19 +1039,53 @@
     if (typeof root.requestAnimationFrame === "function") root.requestAnimationFrame(reveal);
     else reveal();
   }
+  const journeyOrigins = new Set(["discovery", "ticket"]);
+  function previewOrigin(trigger) {
+    const origin = trigger?.dataset?.journeyOrigin;
+    if (journeyOrigins.has(origin)) return origin;
+    if (trigger?.closest?.("[data-suggestion]")) return "suggestion";
+    if (trigger?.closest?.("[data-version-listen], .mf-versions, .mf-listening-compare, .at-tracks")) return "version";
+    if (trigger?.closest?.(".la-album-row")) return "album";
+    if (trigger?.closest?.(".mf-center, .mf-recording-details")) return "recording";
+    return "other";
+  }
+  function watchPreview(origin) {
+    const audio = host.querySelector("audio");
+    const status = host.querySelector("[data-preview-status]");
+    const ending = host.querySelector("[data-preview-ending]");
+    const active = () => !host.hidden && host.querySelector("audio") === audio;
+    let started = false;
+    audio.onerror = () => {
+      if (active()) status.textContent = "Preview unavailable. Try the Apple Music player.";
+    };
+    audio.onplaying = () => {
+      if (!active()) return;
+      status.textContent = "";
+      if (started) return;
+      started = true;
+      ending.innerHTML = "";
+      root.AtlasAnalytics?.track?.("preview_started", { origin });
+    };
+    audio.onended = () => {
+      if (!active() || !started) return;
+      started = false;
+      if (autoplay && upcoming?.canAuto && root.AtlasQueue?.finished(audio) && advance(true)) return;
+      if (!upcoming) ending.innerHTML = root.AtlasJourney?.ending?.(currentRecording) || "";
+    };
+    audio.onemptied = () => {
+      if (!active()) return;
+      started = false;
+      ending.innerHTML = "";
+    };
+  }
   function startPreview() {
     const audio = host.querySelector("audio");
     if (!audio || !audio.paused) return;
     const status = host.querySelector("[data-preview-status]");
-    const failed = () => {
-      if (host.contains(audio)) status.textContent = "Preview unavailable. Try the Apple Music player.";
-    };
-    audio.onerror = failed;
-    audio.onplaying = () => { status.textContent = ""; };
     audio.play().catch(error => {
-      if (!host.contains(audio) || error.name === "AbortError") return;
+      if (host.querySelector("audio") !== audio || error.name === "AbortError") return;
       if (error.name === "NotAllowedError") status.textContent = "Press Play in the dock to hear the preview.";
-      else failed();
+      else audio.onerror?.();
     });
   }
   function retryPlayer() {
@@ -934,35 +1102,63 @@
       startPreview();
     }
   }
+  function notifySelection(trigger, previousId, details, notifyJourney) {
+    const id = currentRecording;
+    if (id) {
+      root.AtlasListening?.selected(id, trigger, previousId, details);
+      if (notifyJourney) root.AtlasJourney?.selected?.(id, trigger, previousId, details);
+    } else {
+      root.AtlasListening?.refresh();
+      root.AtlasJourney?.sync?.();
+    }
+  }
   function open(id, trigger, selected, options = {}) {
-    const source = listenSource(id, selected, Boolean(trigger));
+    const kitMode = options.appleMode || (trigger && !selected && !options.fullPlayer &&
+      !options.advance && apple?.prefers(id) ? apple.mode() : "");
+    const source = kitMode ? apple.exact(id) : listenSource(id, selected, Boolean(trigger));
     if (!source || !host) return;
-    const inlineButton = compositionState(trigger).buttons.find(button => button.dataset.musicListen === id);
+    const recording = source.match === "track" ? source.matchedRecordingId || id : null;
+    const inlineButton = compositionState(trigger).buttons.find(button => button.dataset.musicListen === (recording || id));
     const destination = source.match === "track" ? sourceKey(source) : null;
     const selectionKey = destination ? `track|${destination}` : `album|${id}|${sourceKey(source)}`;
     const keepFullPlayer = !selected && current === selectionKey + "|provider";
-    const preview = Boolean(source.previewUrl && source.match === "track" && !options.fullPlayer && !keepFullPlayer
+    const preview = Boolean(!kitMode && source.previewUrl && source.match === "track" && !options.fullPlayer && !keepFullPlayer
       && (trigger || current === selectionKey + "|preview"));
     const playerTrigger = Boolean(trigger && host.contains(trigger));
+    const journeyTrigger = journeyOrigins.has(trigger?.dataset?.journeyOrigin);
+    const keepMinimized = minimized && playerTrigger && (journeyTrigger || options.automatic);
+    const notifyJourney = !playerTrigger || journeyTrigger || options.advance;
     // Retain the exact map/timeline trigger, including when duplicate controls
     // point at one recording. Service changes inside the player keep it too.
     returnFocus = playerTrigger
       ? returnFocus || inlineButton || root.document.activeElement
       : trigger || inlineButton || root.document.activeElement;
-    const caption = source.match === "track"
-      ? trigger?.dataset?.versionCaption || inlineButton?.dataset?.versionCaption || (playerTrigger && currentRecording === id ? currentCaption : "")
+    const caption = recording
+      ? trigger?.dataset?.versionCaption || inlineButton?.dataset?.versionCaption || (playerTrigger && currentRecording === recording ? currentCaption : "")
       : "";
     const subtitle = source.match === "album"
       ? `${source.requestedTitle ? source.requestedTitle + " · " : ""}${source.releaseNoun} listener · ${source.title}${source.representative ? " · representative edition" : ""}`
       : `${source.title}${!caption && source.albumTitle ? " · " + source.albumTitle : ""}`;
-    const selection = `${selectionKey}|${preview ? "preview" : "provider"}`;
+    const selection = `${selectionKey}|${kitMode ? "kit" : preview ? "preview" : "provider"}`;
+    if (kitMode && current===selection && !options.appleMode && currentRecording===recording) {
+      minimize(false);
+      host.querySelector('[data-am="toggle"]')?.focus({preventScroll:true});
+      return;
+    }
     currentCaption = caption;
     const direct = playerDestination(source);
     const previousId = currentRecording;
+    const listingChanged = currentListing !== id;
     const sameDestination = destination !== null && destination === currentDestination;
+    if (!options.versionStep && !options.advance && (recording !== previousId || inlineButton && !playerTrigger)) versionQueue = null;
     currentDestination = destination;
-    currentRecording = source.match === "track" ? id : null;
-    if (current === selection) {
+    currentRecording = recording;
+    currentListing = id;
+    if (program && (!playerTrigger || options.advance || !recording || recording !== previousId)) {
+      const origin = options.advance ? null : root.AtlasQueue.context(trigger);
+      program.select(recording, origin);
+    }
+    if (current === selection && !kitMode) {
       if (preview && trigger) startPreview();
       const captionLine = host.querySelector(".music-recording-caption");
       if (captionLine) {
@@ -973,24 +1169,27 @@
       if (title) title.textContent = subtitle;
       const link = host.querySelector("[data-music-destination]");
       if (link && direct) link.href = direct.url;
-      if (previousId !== id) updateListingOptions(id, source, Boolean(inlineButton));
-      minimize(false);
-      if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId, { sameDestination });
+      if (listingChanged) updateListingOptions(id, source, Boolean(inlineButton));
+      minimize(keepMinimized);
       syncComposition();
-      if (!inlineButton) host.querySelector("[data-music-close]")?.focus();
-      if (options.reveal) revealCompositionControls(trigger, options.keyboard);
+      notifySelection(trigger, previousId, { sameDestination }, notifyJourney);
+      if (!journeyTrigger && !inlineButton) host.querySelector("[data-music-close]")?.focus({ preventScroll: true });
+      if (options.reveal && !journeyTrigger) revealCompositionControls(trigger, options.keyboard);
       return;
     }
+    apple?.stop();
     current = selection;
+    if (!preview) autoplay = false;
     const provider = preview ? "Apple Music preview" : providerName(source);
-    const limits = (source.editionNote ? source.editionNote + " " : "") + (
+    const help = preview || kitMode ? "" : ' <span class="music-play-hint">Press play below</span>';
+    const limits = kitMode ? "Apple Music subscription required. Only exact Apple Music matches are queued." : (source.editionNote ? source.editionNote + " " : "") + (
       source.provider === "apple"
         ? `${source.catalogLinked ? "Catalog-linked preview. " : ""}Preview length varies. Full tracks require Apple Music sign-in and subscription.`
         : source.provider === "spotify"
           ? `${source.catalogLinked ? "Catalog-linked player. " : ""}Spotify service playback may be a preview. Spotify controls sign-in, subscription and regional availability.`
           : "Official stream when available. Bandcamp controls access and replay limits.");
-    const media = preview
-      ? `<audio id="music-player-embed" controls preload="none" aria-label="Apple Music preview of ${escape(source.title)}" src="${escape(source.previewUrl)}"></audio><span class="music-preview-status" role="status" data-preview-status></span>`
+    const media = kitMode ? apple.controls() : preview
+      ? `<audio id="music-player-embed" controls preload="none" aria-label="Apple Music preview of ${escape(source.title)}" src="${escape(source.previewUrl)}"></audio><span class="music-preview-status" role="status" data-preview-status></span><div data-preview-ending aria-live="polite"></div>`
       : `<iframe id="music-player-embed" class="${source.provider}-${source.kind}" title="${escape(provider + " player: " + source.title)}" src="${escape(embedURL(source))}" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" referrerpolicy="strict-origin-when-cross-origin" loading="eager"></iframe>`;
     // Cross-origin embeds cannot report whether the browser permitted playback.
     const access = source.provider === "bandcamp"
@@ -1001,22 +1200,45 @@
     const fullPlayer = preview
       ? `<button type="button" data-music-listen="${escape(id)}" data-music-source="${escape(source.key)}" data-full-player>Open full player</button>`
       : "";
-    const recovery = `<div class="music-player-recovery">${externalLink}<button type="button" data-music-retry aria-controls="music-player-embed">Retry player</button>${fullPlayer}</div>`;
+    const follow = source.match === "track" && root.AtlasJourney?.follow
+      ? '<button type="button" data-follow-current>Follow the music</button>' : "";
+    const retry=kitMode ? "" : '<button type="button" data-music-retry aria-controls="music-player-embed">Retry player</button>';
+    const explore=kitMode ? follow.replace("Follow the music","Explore connections") : follow;
+    const recovery = `<div class="music-player-recovery">${explore}${externalLink}${retry}${fullPlayer}</div>`;
+    const offer = !kitMode && apple && program ? apple.offer(recording) : "";
     releasePreview();
-    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${recovery}${access}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<p class="music-player-bottom">${escape(limits)}</p></details>`;
+    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}${help}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${recovery}${access}${offer}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<p class="music-player-bottom">${escape(limits)}</p></details>`;
     host.insertAdjacentHTML?.("afterbegin", '<nav class="music-version-steps" aria-label="Switch recordings" hidden><button type="button" data-version-step="-1" aria-label="Previous recording">← Previous</button><button type="button" data-version-step="1" aria-label="Next recording">Next →</button></nav>');
+    if (!kitMode && program && recording) host.querySelector(".music-player-options").insertAdjacentHTML("beforebegin",
+      '<div class="music-up-next" hidden></div>');
     host.hidden = false;
-    if (source.match === "track") root.AtlasListening?.selected(id, trigger, previousId, { sameDestination });
-    else root.AtlasListening?.refresh();
-    if (preview && trigger) startPreview();
+    if (kitMode) apple.begin(kitMode);
+    else apple?.ordinary(options.notice);
+    if (preview) {
+      watchPreview(previewOrigin(trigger));
+      if (trigger) startPreview();
+    }
     syncComposition();
     host.setAttribute("aria-labelledby", "music-player-title");
     host.setAttribute("role", "region");
     root.document.body.classList.add("has-music-player");
-    minimize(false);
-    if (playerTrigger) host.querySelector(".music-player-options > summary")?.focus({ preventScroll: true });
-    else if (!inlineButton && !trigger?.matches?.(".la-play")) host.querySelector("[data-music-close]")?.focus({preventScroll:true});
-    if (options.reveal) revealCompositionControls(trigger, options.keyboard);
+    minimize(keepMinimized);
+    notifySelection(trigger, previousId, { sameDestination }, notifyJourney);
+    if (options.notice) {
+      if (options.restoreFocus) host.querySelector("[data-am]")?.focus({preventScroll:true});
+      return;
+    }
+    if (kitMode && playerTrigger) {
+      host.querySelector(".am-player")?.focus({preventScroll:true});
+      return;
+    }
+    if (options.advance) {
+      if (!options.automatic) (host.querySelector("[data-queue-next]") || host.querySelector("[data-music-close]"))?.focus({preventScroll:true});
+    } else if (!journeyTrigger) {
+      if (playerTrigger) host.querySelector(".music-player-options > summary")?.focus({ preventScroll: true });
+      else if (!inlineButton && !trigger?.matches?.(".la-play")) host.querySelector("[data-music-close]")?.focus({ preventScroll: true });
+      if (options.reveal) revealCompositionControls(trigger, options.keyboard);
+    }
   }
   function updateListingOptions(id, source, tracksOnly) {
     const fullPlayer = host.querySelector("[data-full-player]");
@@ -1035,7 +1257,27 @@
     syncComposition();
     if (bound) return;
     bound = true;
+    if (host && root.AtlasApple) apple=root.AtlasApple.create({
+      host, choices:id=>resolve.choices(id), current:()=>currentRecording, plan:appleProgram,
+      activate:(id,appleMode,button)=>open(id,button,undefined,{appleMode}),
+      restore:(id,notice)=>open(id,host,apple.exact(id)?.key,{
+        fullPlayer:true,notice,restoreFocus:host.contains(root.document.activeElement)
+      }),
+      track:appleTrack
+    });
     root.document.addEventListener("click", (event) => {
+      const next = event.target.closest?.("[data-queue-next]");
+      if (next && host?.contains(next)) {
+        event.preventDefault();
+        advance(false);
+        return;
+      }
+      const follow = event.target.closest?.("[data-follow-current]");
+      if (currentRecording && follow && host?.contains(follow)) {
+        event.preventDefault();
+        root.AtlasJourney?.follow?.(currentRecording, follow);
+        return;
+      }
       const step = event.target.closest?.("[data-version-step]");
       if (step) {
         event.preventDefault();
@@ -1043,7 +1285,7 @@
         if (index >= 0 && queue.length > 1) {
           const offset = Number(step.dataset.versionStep);
           const { button } = queue[(index + offset + queue.length) % queue.length];
-          open(button.dataset.musicListen, button, button.dataset.musicSource);
+          open(button.dataset.musicListen, button, button.dataset.musicSource, { versionStep: true });
           host.querySelector(`[data-version-step="${offset}"]`)?.focus({preventScroll:true});
         }
         return;
@@ -1074,6 +1316,8 @@
       }
     });
     root.document.addEventListener("change", (event) => {
+      if (event.target.matches?.("[data-queue-auto]") && host?.contains(event.target))
+        autoplay = Boolean(event.target.checked && upcoming?.canAuto);
       if (event.target.matches?.("[data-music-preference]")) setPreference(event.target.value);
     });
     root.document.addEventListener("keydown", (event) => {
@@ -1082,19 +1326,23 @@
   }
   const api = {
     init,
+    attachQueue: queue => { program = queue; },
     currentId: () => currentRecording,
     control,
+    listenAction,
     open,
     syncComposition,
     close,
     minimize,
     resolve: (id, selected) => resolve(id, selected),
     choices: (id) => resolve.choices?.(id) || [],
+    trackIds: () => resolve.trackIds?.(),
     searchLinks: (id) => resolve.searchLinks?.(id) || [],
     getPreference,
     setPreference,
     supportLinks: (id) => resolve.supportLinks?.(id) || [],
     supportControl,
+    relatedLink,
     bandcampProductURL,
     createResolver,
     embedURL,

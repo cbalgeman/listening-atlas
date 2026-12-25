@@ -5,6 +5,8 @@
   // Match the reviewed recording exceptions in focus-ui's version comparison.
   const originals = new Set(["primary:vast:recording:9", "recording:apple-1440820524"]);
   const title = name => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const playable = source => source?.match === "track" && !source.editionMatch && source.streamable !== false;
+  const audioKey = source => source?.providerId && source.provider + "/" + source.providerId;
   function hash(value) {
     let h = 2166136261;
     for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 16777619);
@@ -32,9 +34,9 @@
       const source = resolver(id);
       const row = {
         track, album, key: title(track.name),
-        audio: source?.providerId && source.provider + "/" + source.providerId,
+        audio: audioKey(source),
         exact: album && index.isDiscoverable(album) && !excluded.has(album.releaseType)
-          && source?.match === "track" && !source.editionMatch && source.streamable !== false,
+          && playable(source),
         band: track.bands.some(b => b.id === atlas.band),
         players: track.performers.filter(p => members.has(p.id)).map(p => p.id),
         composers: track.writers.filter(p => members.has(p.id) && p.roles.includes("composer")).map(p => p.id),
@@ -111,6 +113,31 @@
       return starts.get(member);
     }
 
+    // Query each documented work separately. Seeding with the recording
+    // would promote even inferred work links to documented seed status.
+    function versions(row) {
+      if (row.versions) return row.versions;
+      const matches = new Map();
+      for (const work of row.track.works) {
+        if (work.matchStatus !== "documented") continue;
+        for (const version of index.song(work.id).interpretations) {
+          if (version.id !== row.track.id && version.workMatch?.matchStatus === "documented")
+            matches.set(version.id, version.workMatch);
+        }
+      }
+      return row.versions = matches;
+    }
+    function versionLabel(start, row, match) {
+      return match.originalArtist
+        ? originals.has(row.track.id) ? "Original recording" : "Original artist"
+        : match.referencePerformance ? "Reference performance"
+        : row.band && !start.band ? "The Bad Plus version" : "Another version";
+    }
+    function candidate(id, row, reason, label, person, priority) {
+      return { row, reason, label, member: person, priority,
+        tie: hash([id, row.track.id, person, reason].join("|")) };
+    }
+
     function suggest(id, { recent = [], member, offset = 0, comparing = false } = {}) {
       const start = profile(id);
       if (!start) return [];
@@ -122,27 +149,14 @@
         && row.album.id !== start.album?.id && !audio.has(row.audio);
       const candidates = [];
       function add(row, reason, label, person, priority) {
-        candidates.push({ row, reason, label, member: person, priority,
-          tie: hash([id, row.track.id, person, reason].join("|")) });
+        candidates.push(candidate(id, row, reason, label, person, priority));
       }
 
-      // Query each documented seed separately. Starting from the recording
-      // would give even its inferred work links a documented seed status.
-      const works = new Set();
-      for (const work of start.track.works) {
-        for (const key of index.compositionIds(work.id)) works.add(key);
-        if (work.matchStatus !== "documented") continue;
-        for (const version of index.song(work.id).interpretations) {
-          const match = version.workMatch;
-          if (match?.matchStatus !== "documented") continue;
-          const row = profile(version.id);
-          if (!available(row)) continue;
-          const label = match.originalArtist
-            ? originals.has(version.id) ? "Original recording" : "Original artist"
-            : match.referencePerformance ? "Reference performance"
-            : row.band && !start.band ? "The Bad Plus version" : "Another version";
-          add(row, "version", label, undefined, !start.band && row.band ? 0 : match.originalArtist ? 1 : 2);
-        }
+      const works = new Set(start.track.works.flatMap(work => index.compositionIds(work.id)));
+      for (const [key, match] of versions(start)) {
+        const row = profile(key);
+        if (available(row)) add(row, "version", versionLabel(start, row, match),
+          undefined, !start.band && row.band ? 0 : match.originalArtist ? 1 : 2);
       }
 
       const fallback = !start.players.length;
@@ -174,6 +188,9 @@
         // Leave an explicit route back from a one-off source artist.
         return suggest(id, { member, offset }).filter(c => c.reason === "version");
       }
+      return choose(start, candidates, albums, member, offset);
+    }
+    function choose(start, candidates, albums, member, offset) {
       // Choose one page at a time so More never repeats an earlier selection.
       // Reserve a return to the band, then vary the reasons and the players.
       const used = new Set(), played = new Set();
@@ -183,7 +200,7 @@
           let best, score = Infinity;
           for (const c of candidates) {
             const row = c.row;
-            if (used.has(row.track.id) || played.has(row.audio) || releases.has(row.album.id)
+            if (used.has(row.track.id) || played.has(row.audio) || row.audioKeys?.some(k => played.has(k)) || releases.has(row.album.id)
               || (c.reason !== "version" && titles.has(row.key))) continue;
             const rank = (!start.band && !picks.length && row.band ? -200 : 0)
               + (reasons.has(c.reason) ? 100 : 0) + (albums.has(row.album.id) ? 40 : 0)
@@ -195,6 +212,7 @@
           const { row, reason, label, member: person } = best;
           used.add(row.track.id);
           if (row.audio) played.add(row.audio);
+          for (const key of row.audioKeys || []) played.add(key);
           releases.add(row.album.id);
           titles.add(row.key);
           reasons.add(reason);
@@ -204,7 +222,220 @@
         if (!picks.length || page >= offset) return picks;
       }
     }
-    return { suggest, starters };
+    // Keep the recording and writing sides of a connection separate. A
+    // writer inherited through a tentative work match is not a safe link.
+    let evidence;
+    const supported = credit => credit.evidence?.some(id => evidence.has(id));
+    function describe(row) {
+      if (!row || row.people) return row;
+      if (!evidence) {
+        const accepted = new Set(["source_reported", "agent_source_review", "corroborated"]);
+        evidence = new Set((index.archive.evidence || []).filter(e => accepted.has(e.status)).map(e => e.id));
+      }
+      const t = row.track;
+      const targets = new Set([t.id, ...t.works.filter(w => w.matchStatus === "documented").map(w => w.id)]);
+      row.compositionCredits = new Set();
+      function people(credits, writing) {
+        return credits.filter(p => {
+          if (p.type !== "person") return false;
+          if (!writing) return p.credits.some(c => c.object === t.id && supported(c));
+          const verified = p.credits.filter(c => targets.has(c.object) && supported(c));
+          if (verified.some(c => c.predicate === "composer")) row.compositionCredits.add(p.id);
+          return row.compositionCredits.has(p.id) || verified.some(c => c.predicate === "writer");
+        }).map(p => p.id);
+      }
+      row.performers = people(t.performers, false);
+      row.writers = people(t.writers, true);
+      row.people = [...new Set([...row.performers, ...row.writers])];
+      const choices = (resolver.choices?.(t.id) || [resolver(t.id)]).filter(playable);
+      row.audioKeys = choices.map(audioKey).filter(Boolean);
+      row.preview = choices.some(s => s.provider === "apple" && s.previewUrl);
+      row.original = t.works.some(w => w.matchStatus === "documented" && (w.originalArtist || w.referencePerformance));
+      return row;
+    }
+    function connection(aId, bId) {
+      if (aId === bId) return null;
+      const a = describe(profile(aId)), b = describe(profile(bId));
+      if (!a || !b) return null;
+      const players = a.performers.filter(p => b.performers.includes(p)).map(index.entity);
+      const composers = a.people.filter(p => b.people.includes(p) &&
+        (a.writers.includes(p) || b.writers.includes(p))).map(index.entity);
+      const version = versions(a).has(bId);
+      if (!players.length && !composers.length && !version) return null;
+      // Keep the documented roles with the connection. A work credit on
+      // one side never establishes a performance (or a writer) on the other.
+      const writing = composers.map(person => ({
+        person, onA:a.writers.includes(person.id), onB:b.writers.includes(person.id)
+      }));
+      return { players, composers, version, writing };
+    }
+
+    // Build only on first use. The inverted index keeps each step local to
+    // the credited people and works, even for a listener far from the band.
+    let catalog;
+    const byPerson = new Map();
+    function* neighbors(start) {
+      const seen = new Set();
+      const matches = versions(start);
+      function usable(row) {
+        if (!row || seen.has(row) || row === start || row.album.id === start.album?.id
+          || row.audioKeys.some(key => start.audioKeys.includes(key))) return false;
+        seen.add(row);
+        return true;
+      }
+      for (const id of matches.keys()) {
+        const row = catalog.get(id);
+        if (usable(row)) yield row;
+      }
+      for (const person of start.people) {
+        for (const row of byPerson.get(person) || []) {
+          if (row.key !== start.key && usable(row)) yield row;
+        }
+      }
+    }
+    function buildCatalog() {
+      if (catalog) return;
+      catalog = new Map();
+      const rows = [];
+      for (const id of resolver.trackIds?.() || index.entities.keys()) {
+        if (index.entity(id)?.type !== "recording") continue;
+        const row = profile(id);
+        if (!row.exact) continue;
+        describe(row);
+        if (!row.people.length && !row.track.works.length) continue;
+        if (!row.original && !index.billedArtists(row.album.id).length) continue;
+        rows.push(row);
+      }
+      // Several editions can resolve to one provider track. Keep the
+      // best-documented listing, without transferring credits between them.
+      const audio = new Set();
+      for (const row of rows.sort((a,b) => b.performers.length - a.performers.length ||
+        b.people.length - a.people.length || a.track.id.localeCompare(b.track.id))) {
+        if (row.audioKeys.some(key => audio.has(key))) continue;
+        for (const key of row.audioKeys) audio.add(key);
+        catalog.set(row.track.id, row);
+        for (const person of row.people) {
+          if (!byPerson.has(person)) byPerson.set(person, []);
+          byPerson.get(person).push(row);
+        }
+      }
+      // Relationships are symmetric. A single exit guarantees a way back
+      // even when an isolated original is the only other recording.
+      for (const row of catalog.values()) {
+        row.connected = !neighbors(row).next().done;
+      }
+    }
+
+    function history(recent) {
+      const rows = recent.map(id => describe(profile(id))).filter(Boolean);
+      const audio = new Set(rows.flatMap(row => row.audioKeys));
+      const heard = new Set(rows);
+      return {
+        albums: new Set(rows.map(row => row.album?.id)),
+        fresh: row => !heard.has(row) && !row.audioKeys.some(key => audio.has(key)),
+      };
+    }
+    // Name one documented role per recording. A person's merged instrument
+    // list may also include tentative credits, or qualifiers such as "guest".
+    function roles(track, person) {
+      const player = track.performers.find(p => p.id === person);
+      return (player?.credits || []).flatMap(c => {
+        if (c.object !== track.id || !supported(c) || c.detail?.role_basis === "review") return [];
+        const instruments = (c.detail?.instrument || "").split(", ")
+          .filter(i => i && !["additional", "guest", "solo", "other instruments"].includes(i))
+          .map(i => i === "membranophone" ? "percussion" :
+            i === "drums (drum set)" || i === "drum set" ? "drums" : i);
+        if (instruments.length) return instruments;
+        return c.predicate === "conductor" ? ["conductor"] : c.predicate === "vocal" ? ["vocals"] : [];
+      });
+    }
+    function credit(row, person) {
+      const playing = row.performers.includes(person);
+      const parts = playing ? [...new Set(roles(row.track, person))] : [];
+      const part = playing ? parts[0] || "performer" : "";
+      const writing = row.writers.includes(person) ? (row.compositionCredits.has(person) ? "composer" : "writer") : "";
+      // The display credit belongs to this recording, regardless of which
+      // role made it a good suggestion or what is playing in the dock.
+      return {person:index.entity(person), part, parts, writing,
+        role:[part, writing && "writer"].filter(Boolean).join(" · "),
+        displayRole:[part, writing].filter(Boolean).join(" · ")};
+    }
+    function recordingCredits(id) {
+      const row = describe(profile(id));
+      if (!row) return [];
+      return row.people.map(person => credit(row, person));
+    }
+    function explain(start, { track, reason, member, label }) {
+      if (reason === "version") {
+        if (label === "Original artist") return "The same piece by the original artist";
+        return (label === "Another version" ? "Another recording" : label) + " of the same piece";
+      }
+      const name = index.entity(member).name + " · ";
+      const a = roles(start.track, member), b = roles(track, member);
+      const wrote = start.writers.includes(member);
+      const title = "“" + start.track.name + "”";
+      // Name the starting piece when the musician changes roles, including
+      // where the selection being explored differs from the player.
+      const path = (from, to) => {
+        const full = name + from + " on " + title + " → " + to;
+        return full.length <= 80 ? full : name + from + " here → " + to;
+      };
+      if (reason === "composer") {
+        if (wrote && profile(track.id).writers.includes(member)) return name + "writer on both";
+        if (wrote) return path("writer", b[0] || "performer");
+        return path(a[0] || "performer", "writer");
+      }
+      const shared = a.find(role => b.includes(role));
+      if (!shared && (a.length || b.length)) return path(a[0] || "performer", b[0] || "performer");
+      const playing = shared ? shared + " on both" : "performs on both";
+      const full = name + "wrote " + title + " · " + playing;
+      return wrote && full.length <= 80 ? full : name + playing;
+    }
+    function journey(id, { recent = [], member, offset = 0, comparing = false } = {}) {
+      const start = describe(profile(id));
+      if (!start) return [];
+      buildCatalog();
+      const { albums, fresh } = history(recent);
+      const candidates = [];
+      for (const row of neighbors(start)) {
+        if (!row.connected || !fresh(row)) continue;
+        const match = versions(start).get(row.track.id);
+        if (match) {
+          candidates.push(candidate(id, row, "version", versionLabel(start, row, match),
+            undefined, match.originalArtist ? 0 : 1));
+          continue;
+        }
+        for (const person of start.people) {
+          if (!row.people.includes(person)) continue;
+          const name = index.entity(person).name;
+          const priority = (members.has(person) ? 0 : 3) + (row.preview ? 0 : 1);
+          const playsBoth = start.performers.includes(person) && row.performers.includes(person);
+          if (playsBoth) {
+            const back = !start.band && row.band;
+            candidates.push(candidate(id, row, back ? "band" : "performer",
+              back ? name + " with The Bad Plus" : "Follow " + name, person,
+              priority + (row.band && start.band ? 5 : 2)));
+          }
+          const wroteA = start.writers.includes(person), wroteB = row.writers.includes(person);
+          if (wroteB || (wroteA && !playsBoth)) {
+            const label = wroteA && wroteB ? "Writing credit on both · " + name
+              : wroteB ? "Written by " + name : "From writer to performer · " + name;
+            candidates.push(candidate(id, row, "composer", label, person, priority + 3));
+          }
+        }
+      }
+      if (!candidates.length && recent.length && !offset)
+        return journey(id, { member, comparing }).slice(0, 1);
+      // On a comparison screen versions are already in view. Keep a return
+      // to the tune available when that is the recording's only connection.
+      const options = comparing && candidates.some(c => c.reason !== "version")
+        ? candidates.filter(c => c.reason !== "version") : candidates;
+      return choose(start, options, albums, member, offset)
+        .map(c => ({ ...c, explanation: explain(start, c),
+          ...(c.member ? {destinationCredit:credit(describe(profile(c.track.id)), c.member)} : {}) }));
+    }
+
+    return { suggest, starters, connection, journey, recordingCredits };
   }
 
   root.AtlasDiscovery = { create };

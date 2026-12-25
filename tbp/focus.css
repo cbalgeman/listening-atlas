@@ -332,6 +332,21 @@
   box-shadow: 0 9px 17px #1b352412;
   border-color: #6b8d6f !important;
 }
+.atlas-voice-dot {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #707974;
+  border-radius: 50%;
+  background-color: transparent;
+  vertical-align: middle;
+}
+.mf-project-glyph .atlas-voice-dot {
+  width: .55em;
+  height: .55em;
+}
 .mf-node-mark {
   display: grid;
   place-items: center;
@@ -2180,3 +2195,117 @@
 .mf-appearances { margin: 18px 0; border-top: 1px solid var(--mf-line); }
 .mf-appearances > div { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .mf-appearances p, .mf-appearances small { font-size: 12px; color: var(--mf-muted); }
+
+/* The timeline browses the complete filtered shelf without paging the map. */
+.mf-career {
+  scroll-margin-top:80px;
+  margin: 20px 0 30px;
+  padding: clamp(12px, 2vw, 24px);
+  border: 1px solid var(--mf-line);
+  border-radius: 16px;
+  background: #fffdf6;
+  overflow-wrap: anywhere;
+}
+.mf-career header, .mf-career-players {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mf-career h2 {
+  margin: 0 auto 0 0;
+  font: 400 clamp(19px, 3vw, 26px)/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+}
+.mf-career button { background: transparent; padding: 0; cursor: pointer; }
+.mf-career header button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--mf-line);
+  font-size: 18px;
+}
+.mf-career header button:hover { background: #e7ebde; }
+.mf-career output {
+  font: 12px ui-monospace, monospace;
+  white-space: nowrap;
+  text-align: center;
+  min-width: 6ch;
+}
+.mf-career-years:not([hidden]) {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  margin-top: 8px;
+}
+.mf-career-years button {
+  position: relative;
+  flex: 1 0 auto;
+  min-width: 54px;
+  padding: 12px 8px;
+  font: 12px ui-monospace, monospace;
+  outline-offset: -3px !important;
+}
+.mf-career-years button::before {
+  content: "";
+  position: absolute;
+  left: 0; right: 0;
+  top: 17px;
+  border-top: 1px solid #a8b3a6;
+}
+.mf-career-years button:first-child::before { left: 50%; }
+.mf-career-years button:last-child::before { right: 50%; }
+.mf-career-years i {
+  display: block;
+  position: relative;
+  width: 11px;
+  height: 11px;
+  margin: 0 auto 9px;
+  border-radius: 50%;
+  background: var(--career-color, var(--mf-green));
+  box-shadow: 0 0 0 3px #fffdf6, inset 0 0 0 1px #131d1435;
+}
+.mf-career-years button[aria-pressed=true] i, .mf-career-years button:hover i {
+  outline: 1px solid var(--mf-ink);
+  outline-offset: 3px;
+}
+.mf-career-years button[aria-pressed=true] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.mf-career-item {
+  margin-top: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--mf-line);
+}
+.mf-career .mf-career-release {
+  display: grid;
+  grid-template-columns: min(28%, 126px) minmax(0,1fr);
+  width: 100%;
+  gap: 16px;
+  align-items: center;
+  text-align: left;
+  font-size: 14px;
+}
+.mf-career-release > span > strong {
+  display: block;
+  margin: 6px 0;
+  font: 400 clamp(21px, 3vw, 30px)/1.08 Georgia, serif;
+  letter-spacing: -.035em;
+}
+.mf-career-release:hover strong, .mf-career-person:hover { text-decoration: underline; }
+.mf-career-item small { color: #536357; font-size: 12px; }
+.mf-career-players {
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--mf-line);
+  font-size: 13px;
+  gap: 4px 16px;
+}
+.mf-career-players .atlas-voice-dot { margin-right: 5px; vertical-align: baseline; }
+.mf-career-players button, .mf-career-players summary { min-height: 30px; cursor: pointer; }
+.mf-career-players details[open] { flex-basis: 100%; }
+.mf-career-players details button { margin-right: 16px; }

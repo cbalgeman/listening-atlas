@@ -65,6 +65,14 @@
   font: 16px/1.35 var(--serif, Georgia, serif);
   overflow-wrap: anywhere;
 }
+[data-music-listen] svg { vertical-align:middle }
+.music-play-hint { letter-spacing:normal; text-transform:none; font-size:12px; white-space:nowrap }
+.music-play-hint::before { content:"· " }
+@media (max-width:480px) {
+  .music-play-hint { display:block }
+  .music-play-hint::before { content:none }
+}
+#music-player[data-minimized=true] .music-play-hint { display:none }
 .music-provider {
   font-size: 10px;
   letter-spacing: 0.13em;
@@ -121,10 +129,18 @@
 .music-player-recovery button:hover {
   background: var(--pale, #e8ecdf);
 }
+.music-player-recovery [data-follow-current] {
+  border-color: var(--teal, #3c6c61);
+  background: var(--teal, #3c6c61);
+  color: var(--white, #fdfcf8);
+}
+.music-player-recovery [data-follow-current]:hover {
+  background: #254e43;
+}
 #music-player[data-minimized="true"] .music-player-recovery {
   margin: 4px 0 0;
 }
-#music-player[data-minimized="true"] .music-player-recovery button,
+#music-player[data-minimized="true"] .music-player-recovery button:not([data-follow-current]),
 #music-player[data-minimized="true"] .music-bandcamp-access { display: none; }
 .music-bandcamp-access,
 .music-player-bottom,
@@ -365,3 +381,119 @@
 #music-player[data-minimized="true"] audio,
 #music-player[data-minimized="true"] .music-preview-status { display: none; }
 .music-preview-status:not(:empty) { display: block; margin-top: 4px; }
+
+/* Leave space to browse credits and jackets on a short screen. */
+@media (max-width:540px) {
+  body:not(.aj-open) #music-player[data-minimized=true] { padding:4px 10px }
+  #music-player[data-minimized=true] .music-player-recovery { gap:3px; margin:0 }
+  #music-player[data-minimized=true] .music-player-recovery :is(a,button) { font-size:11px; padding-inline:4px }
+  #music-player[data-minimized=true] .music-provider { display:none }
+  #music-player[data-minimized=true] .music-recording-caption { display:none }
+  #music-player[data-minimized=true] #music-player-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+}
+
+/* Keep the next jacket below the current player. Version arrows already
+   provide a next action for a comparison. */
+.music-up-next {
+  margin: 8px 0 0;
+  border-top: 1px solid var(--line,#dcded2);
+  padding-top: 7px;
+}
+.music-up-line { display:flex; gap:10px; align-items:center; min-width:0 }
+.music-up-line > div { flex:1; min-width:0 }
+.music-up-line :is(strong,small) { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.music-up-line small { font-size:12px; color:var(--teal,#3c6c61) }
+.music-up-line strong {
+  display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+  white-space:normal; overflow-wrap:anywhere; font-size:14px; line-height:1.24; font-weight:600; margin-top:2px;
+}
+#music-player .music-up-art { flex:0 0 40px; width:40px; height:40px; border-radius:3px; transform:none }
+.music-up-art .sleeve-type { font-size:7px }
+.music-up-line button {
+  padding:0 12px; min-height:44px; border:0; border-radius:6px; font-size:13px;
+  color:var(--teal,#3c6c61); background:var(--pale,#e8ecdf); font-weight:600;
+}
+.music-up-line button:hover { background:var(--teal,#3c6c61); color:white }
+.music-up-next label { display:inline-flex; align-items:center; gap:5px; min-height:44px; font-size:13px; cursor:pointer }
+.music-up-next input { width:17px; height:17px; accent-color:var(--teal,#3c6c61) }
+#music-player[data-minimized=true] .music-up-next { display:none }
+@media (max-width:540px) {
+  #music-player .music-player-recovery { gap:3px 5px }
+  #music-player .music-player-recovery :is(a,button) { padding-inline:5px; font-size:11px }
+  .music-up-line { gap:7px }
+  .music-up-line button { padding-inline:8px }
+  .music-up-next { margin-top:5px; padding-top:5px }
+}
+
+/* MusicKit is opt-in. The original service remains in place until Play. */
+.am-offer, .am-player {
+  color:var(--ink,#242b28);
+  font:14px/1.35 var(--sans,sans-serif);
+  overflow-wrap:anywhere;
+}
+.am-offer:not(:empty) {
+  border-block:1px solid var(--line,#dcded2); margin:5px 0 9px;
+  padding:5px 0; display:flex; flex-wrap:wrap; align-items:center; gap:4px;
+}
+.am-offer p { margin:4px 0; width:100%; font-size:13px }
+#music-player [data-am] {
+  display:block; min-width:44px; min-height:44px; padding:6px 10px;
+  background:none; color:var(--teal,#14655d); font:600 13px/1.3 var(--sans,sans-serif);
+  border:0; border-radius:6px; cursor:pointer; text-align:left;
+}
+#music-player [data-am] small { display:block; margin-top:2px; font-size:12px; font-weight:400 }
+#music-player [data-am="connect"], #music-player [data-am="authorize"],
+#music-player .am-modes button, #music-player .am-alternate button {
+  flex:1; background:var(--pale,#e8ecdf);
+}
+#music-player [data-am]:hover:not(:disabled) { text-decoration:underline }
+#music-player [data-am]:disabled { cursor:default; opacity:.5 }
+.am-modes { width:100%; display:flex; gap:6px }
+.am-offer strong {margin:4px 0}
+.am-links { display:flex; flex-wrap:wrap; justify-content:space-between; width:100% }
+#music-player .am-links [data-am] { font-size:12px; padding:4px 6px; text-align:center }
+.am-player:focus-visible { outline:2px solid var(--teal,#136358); outline-offset:1px }
+.am-transport { display:flex; align-items:center; gap:3px }
+#music-player .am-transport [data-am] { text-align:center; padding-inline:12px }
+#music-player [data-am="toggle"] { min-width:76px; background:var(--teal,#136358); color:#fff }
+.am-clock { font-variant-numeric:tabular-nums; margin-left:auto; font-size:12px }
+.am-player progress { display:block; width:100%; height:5px; margin:6px 0 10px; border:0;
+  accent-color:var(--teal,#136358); color:var(--teal,#136358) }
+.am-player progress::-webkit-progress-bar { background:var(--pale,#e8ecdf) }
+.am-player progress::-webkit-progress-value { background:var(--teal,#136358) }
+.am-info { font-weight:600; margin:6px 0; color:var(--teal,#136358) }
+.am-line:not([hidden]) { padding-block:7px; border-block:1px solid var(--line,#dcded2) }
+.am-line[hidden] { display:none }
+.am-line small { white-space:normal; line-height:1.35 }
+.am-line strong { margin:3px 0 }
+#music-player[data-minimized=true] :is(.am-offer,.am-info,.am-line,.am-links,.am-alternate,.am-player progress) { display:none }
+#music-player[data-minimized=true]:has(.am-player) .music-player-recovery { display:none }
+@media(max-width:540px){
+  #music-player .am-transport [data-am] { padding-inline:6px }
+  #music-player [data-am="toggle"] { min-width:62px }
+  #music-player .am-links [data-am] { flex:1; padding-inline:2px }
+  .am-clock { font-size:11px }
+}
+@media(max-width:355px){
+  .am-clock { display:none }
+  .am-transport { justify-content:space-around }
+  #music-player .am-modes [data-am] { padding:6px }
+}
+/* When choosing an Apple queue, keep the original player mounted and
+   audible until a choice, but avoid two sets of next-track controls. */
+#music-player:has(.am-modes) :is(.music-player-recovery,.music-up-next,.music-play-hint) { display:none }
+#music-player:has(.am-player) .music-player-recovery [data-follow-current] { background:none; border-color:var(--line); color:var(--teal) }
+@media(max-width:540px) {
+  #music-player:has(.am-player) .music-player-top { margin:0 }
+  #music-player:has(.am-player) .music-player-actions { flex-direction:row; gap:0 }
+  #music-player:has(.am-player) .music-player-actions button { padding-inline:3px }
+  #music-player:has(.am-player) #music-player-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+  #music-player:has(.am-player) :is(.music-player-recovery,.music-recording-caption) { margin:0 }
+}
+@media(max-height:650px) {
+  #music-player:has(.am-player) .music-player-top { margin-bottom:0 }
+  #music-player:has(.am-player) .music-recording-caption { display:none }
+  #music-player:has(.am-player) .music-player-recovery { margin:0 }
+  #music-player:has(.am-player) .music-player-recovery :is(a,button) { border:0; background:none }
+  #music-player .am-info { margin:3px 0 }
+}

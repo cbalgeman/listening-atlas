@@ -74,6 +74,11 @@
     lines,
     id: "mb:" + uuid,
   }));
+  function voiceDot(id) {
+    const member = members.find(m => m.id === id);
+    const fill = member ? ` style="background-color:${member.color}"` : "";
+    return `<i class="atlas-voice-dot" aria-hidden="true"${fill}></i>`;
+  }
   const lineups = [
     [0, 1, 2],
     [0, 1, 3],
@@ -193,6 +198,20 @@
       contour(i, (n + 1) / steps),
     ).join("");
   }
+  // Reuse the six jacket contours without duplicating the home SVG's IDs.
+  const badges = new Map();
+  function artistMark(id) {
+    const i = members.findIndex(m => m.id === id);
+    if (i === -1) return "";
+    if (!badges.has(id)) {
+      const span = markSize / 2;
+      badges.set(id, `<div class="ar-mark" aria-hidden="true"><img src="atlas-cover.webp?rings" alt="">
+        <svg viewBox="${-span} ${-span} ${markSize} ${markSize}" fill="none" stroke="${members[i].color}">
+        <path d="${contour(i,0)}${contour(i,1)}" fill="#101414" fill-rule="evenodd" stroke-width="1.5"/>
+        <path d="${interior(i)}" stroke-width="1.3"/></svg></div>`);
+    }
+    return badges.get(id);
+  }
   let cachedArt;
   function weave() {
     if (cachedArt) return cachedArt;
@@ -222,13 +241,16 @@
   function hero() {
     return `<section class="at-hero" aria-labelledby="atlas-title">
       <div class="at-print">${weave()}</div>
-      <div class="at-title"><p class="at-kicker">Choose a ring or a name</p>
+      <div class="at-title"><p class="at-kicker">An independent fan guide</p>
       <h1 id="atlas-title">The Bad <em>Plus</em></h1>
-      <p>An independent fan guide to six musicians and their collaborators.</p></div>
-      <nav class="at-roster" aria-label="Explore the six musicians">${members.map((m) => `<a href="#${m.key}" data-voice="${m.key}" style="--voice:${m.color}"><i></i><span><strong>${m.name}</strong><small>${m.part}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</nav>
+      <p>Start with “Silence Is the Question” or explore the band’s six musicians and their collaborators.</p></div>
       <div class="at-actions">
         <button type="button" class="at-hear" aria-controls="at-tune">Hear four versions <span aria-hidden="true">↓</span></button>
         <a class="at-enter" href="#band">Explore the band <span aria-hidden="true">→</span></a>
+      </div>
+      <div class="at-people"><div class="at-choose"><span>Choose a ring or name</span>
+        <a href="#together">Played together <span aria-hidden="true">→</span></a></div>
+      <nav class="at-roster" aria-label="Explore the six musicians">${members.map((m) => `<a href="#${m.key}" data-voice="${m.key}" style="--voice:${m.color}"><i></i><span><strong>${m.name}</strong><small>${m.part}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</nav>
       </div>
     </section>`;
   }
@@ -241,7 +263,7 @@
           const album = entity(id);
           if (!album) return "";
           const players = lineups[era].map((j) => members[j]);
-          return `<li data-lineup="${era}"><a href="#album-${i + 1}"><time>${year}</time><span>${esc(album.name)}</span><span class="at-dots" aria-label="${players.map((m) => m.name).join(", ")}">${players.map((m) => `<i style="--voice:${m.color}"></i>`).join("")}</span><b aria-hidden="true">↗</b></a></li>`;
+          return `<li data-lineup="${era}"><a href="#album-${i + 1}">${root.coverTile?.(id, "ar-studio-art") || ""}<time>${year}</time><span>${esc(album.name)}</span><span class="at-dots" aria-label="${players.map((m) => m.name).join(", ")}">${players.map((m) => `<i style="--voice:${m.color}"></i>`).join("")}</span><b aria-hidden="true">↗</b></a></li>`;
         })
         .join("")}</ol>
       <a class="at-more" href="${esc(focusLink(band, { releaseType: "all" }))}">All releases, live recordings and singles →</a></section>`;
@@ -280,7 +302,7 @@
   function opening(hash, failed) {
     const id = destination(hash) || new URLSearchParams(hash.slice(1)).get("focus");
     const selected = members.find(m => m.id === id);
-    const title = selected?.name || "The Bad Plus";
+    const title = /^#together(?:\?|$)/.test(hash) ? "Played together" : selected?.name || "The Bad Plus";
     const status = failed ? "The full catalog couldn’t load." : "Opening the full catalog…";
     const progress = `<div class="at-progress"><span role="status">${status} You can listen directly.</span>
       ${failed ? '<button class="button" data-atlas-retry>Try again ↻</button>' : ""}</div>`;
@@ -343,7 +365,8 @@
         .map(([id, artist, title, date, href]) => {
           if (!ready) return `<div>${direct(`<strong>${artist}</strong><small>${title} · ${date}</small>`, href)}</div>`;
           const label = esc(artist + " · " + title);
-          return `<div><button type="button" data-music-listen="${id}" data-version-listen aria-pressed="false" data-version-caption="${label} · ${date}" aria-label="Listen to Silence Is the Question by ${esc(artist)} on ${esc(title)}" aria-controls="music-player"><span aria-hidden="true">▶</span></button><a href="${focusLink(id)}"><strong>${esc(artist)}</strong><small>${esc(title)} · ${date}</small></a>${root.AtlasListening?.saveButton({id, name:artist + " · " + title}) || ""}</div>`;
+          const action = root.MusicPlayback?.listenAction?.(id) || {description:"Open player for", label:"Open player", icon:"♫"};
+          return `<div><button type="button" data-music-listen="${id}" data-version-listen aria-pressed="false" data-version-caption="${label} · ${date}" title="${action.label}" aria-label="${action.description} Silence Is the Question by ${esc(artist)} on ${esc(title)}" aria-controls="music-player"><span aria-hidden="true">${action.icon}</span></button><a href="${focusLink(id)}">${root.AtlasListening?.artwork?.(id,"ar-home-art") || ""}<span><strong>${esc(artist)}</strong><small>${esc(title)} · ${date}</small></span></a>${root.AtlasListening?.saveButton({id, name:artist + " · " + title}) || ""}</div>`;
         })
         .join(
           "",
@@ -471,6 +494,8 @@
       area.addEventListener(event, () => cue(""));
   }
   root.ListeningAtlas = {
+    artistMark,
+    voiceDot,
     members,
     band,
     studio,
