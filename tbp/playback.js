@@ -736,6 +736,8 @@
     return resolver;
   }
   let resolve = () => null,
+    versionKey = id => id,
+    graph,
     host,
     current = null,
     currentDestination = null,
@@ -759,6 +761,63 @@
     const scope = source.match === "album" ? ` ${source.releaseNoun}` : "";
     return { url: source.provider === "apple" ? applePlayerURL(target.url) : target.url,
       label: `Open${scope} in ${service}` };
+  }
+  function playerLineup(track) {
+    const atlas = root.ListeningAtlas;
+    const context = track && atlas && graph.recordingContext?.(track);
+    if (!context?.band) return "";
+    const credited = new Set(context.members.map(person => person.id));
+    const lineup = atlas.lineups.find(slots => slots.length === credited.size &&
+      slots.every(slot => credited.has(atlas.members[slot].id)));
+    return lineup?.map(slot => {
+      const member = atlas.members[slot];
+      return `<span>${atlas.voiceDot(member.id)}${escape(member.name.split(" ")[0])}</span>`;
+    }).join("") || "";
+  }
+  function playerIdentity(id, recording, source, caption, kitLabel = "") {
+    const track = recording && graph.track?.(recording);
+    const info = track && root.AtlasVersions?.playerInfo?.(graph, track, source);
+    if (recording) return {
+      title: info ? track.name : [kitLabel || source.title, (!caption || kitLabel) && source.albumTitle].filter(Boolean).join(" · "),
+      byline: info ? [info.name, info.year].filter(Boolean).join(" · ") : "",
+      cover: info?.cover || "",
+      lineup: playerLineup(track),
+      caption: kitLabel && info ? "" : caption,
+    };
+    // An album fallback still identifies the provider's release and scope.
+    const album = graph.albumCard?.(source.listenerEntityId || source.sourceEntityId || id);
+    return {
+      title: `${source.requestedTitle ? source.requestedTitle + " · " : ""}${source.releaseNoun} listener · ${source.title}${source.representative ? " · representative edition" : ""}`,
+      byline: [source.artist || (album && graph.billing?.(album.id)), album?.date?.slice(0, 4)].filter(Boolean).join(" · "),
+      cover: album?.id || "",
+      lineup: "",
+      caption: "",
+    };
+  }
+  function playerCover(id) {
+    return id ? root.coverTile?.(id, "music-player-jacket", true) || "" : "";
+  }
+  function updatePlayerIdentity({title, byline, cover, lineup, caption}) {
+    for (const [selector, value] of [
+      ["#music-player-title", title], [".music-player-byline", byline], [".music-recording-caption", caption],
+    ]) {
+      const element = host.querySelector(selector);
+      if (!element) continue;
+      element.textContent = value;
+      element.hidden = !value;
+    }
+    const people = host.querySelector(".music-player-lineup");
+    if (people) {
+      people.innerHTML = lineup;
+      people.hidden = !lineup;
+    }
+    const jacket = host.querySelector(".music-player-cover");
+    if (jacket?.dataset && jacket.dataset.playerCover !== cover) {
+      const artwork = playerCover(cover);
+      jacket.dataset.playerCover = cover;
+      jacket.innerHTML = artwork;
+      jacket.hidden = !artwork;
+    }
   }
   function serviceOptions(id, active, tracksOnly = false) {
     const values = (resolve.choices?.(id) || []).filter(s => !tracksOnly || s.match === "track");
@@ -820,7 +879,9 @@
     // A filtered timeline or the home listening feature owns the queue.
     // Map controls duplicate recordings and never establish a stale queue.
     const local = "details[open] [data-local-versions][data-composition-id]";
-    const timeline = root.document?.querySelector?.(".mf-versions[data-composition-id]")
+    // A featured tune may have its own sequence alongside the four Silence rows.
+    const home = trigger?.isConnected !== false && trigger?.closest?.(".at-tune[data-composition-id]");
+    const timeline = home || root.document?.querySelector?.(".mf-versions[data-composition-id]")
       || root.document?.querySelector?.(".at-tracks[data-composition-id]")
       || (trigger?.isConnected !== false && trigger?.closest?.(local))
       || root.document?.querySelector?.(local);
@@ -834,7 +895,10 @@
     const mapButtons = Array.from(map?.querySelectorAll?.(selector) || []);
     const pickerButtons = Array.from(root.document?.querySelectorAll?.(".av-picker [data-version-listen][data-music-listen]") || [])
       .filter(button => button.closest("[data-composition-id]")?.dataset.compositionId === compositionId);
-    const buttons = [...timelineButtons, ...mapButtons, ...pickerButtons];
+    const featured = Array.from(root.document?.querySelectorAll?.(".at-tune [data-version-listen][data-music-listen]") || [])
+      .filter(button => !timelineButtons.includes(button) &&
+        timelineButtons.some(row => row.dataset.musicListen === button.dataset.musicListen));
+    const buttons = [...timelineButtons, ...mapButtons, ...pickerButtons, ...featured];
     const original = timelineButtons.find(button => button.hasAttribute?.("data-original-version"))
       || mapButtons.find(button => button.closest?.(".mf-center"));
     return { buttons, timelineButtons, originalId: original?.dataset.musicListen, compositionId };
@@ -857,11 +921,18 @@
     if (!currentRecording) return { queue: [], index: -1 };
     const queue = [];
     const seen = new Set(), keysById = new Map();
+    const activeGroup = versionKey(currentRecording);
+    const groups = new Set();
     for (const button of timelineButtons) {
       const { musicListen: id, musicSource: selected } = button.dataset;
       const source = listenSource(id, selected, true);
       if (source?.match !== "track") continue;
       const key = sourceKey(source);
+      // A deliberately selected edition remains the anchor. Do not swap
+      // in its parent when a filter removes that exact recording.
+      const group = versionKey(id);
+      if (group === activeGroup && id !== currentRecording || groups.has(group)) continue;
+      groups.add(group);
       keysById.set(id, key);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -881,7 +952,9 @@
     const { queue, index } = activeQueue(state);
     const { buttons, compositionId } = state;
     host.setAttribute("data-in-composition", String(Boolean(compositionId)));
-    for (const button of buttons) {
+    // Featured and standalone buttons can be visible outside the active queue.
+    const visible = root.document?.querySelectorAll?.(".at-tune [data-version-listen], .at-tracks [data-version-listen], .av-picker [data-version-listen]") || [];
+    for (const button of new Set([...buttons,...visible])) {
       button.setAttribute("aria-pressed", String(button.dataset.musicListen === currentRecording));
     }
     // A highlighted version is the one being read. Mark the independent
@@ -913,11 +986,7 @@
     current="track|"+currentDestination+"|kit";
     currentCaption="";
     program.select(entry.id);
-    const label=host.querySelector("#music-player-title");
-    label.textContent=[entry.label,source.albumTitle].filter(Boolean).join(" · ");
-    const line=host.querySelector(".music-recording-caption");
-    line.hidden=false;
-    line.textContent=source.artist || entry.reason;
+    updatePlayerIdentity(playerIdentity(entry.id, entry.id, source, source.artist || entry.reason, entry.label));
     const link=host.querySelector("[data-music-destination]");
     const target=playerDestination(source);
     if(link) {
@@ -1136,9 +1205,7 @@
     const caption = recording
       ? trigger?.dataset?.versionCaption || inlineButton?.dataset?.versionCaption || (playerTrigger && currentRecording === recording ? currentCaption : "")
       : "";
-    const subtitle = source.match === "album"
-      ? `${source.requestedTitle ? source.requestedTitle + " · " : ""}${source.releaseNoun} listener · ${source.title}${source.representative ? " · representative edition" : ""}`
-      : `${source.title}${!caption && source.albumTitle ? " · " + source.albumTitle : ""}`;
+    const identity = playerIdentity(id, recording, source, caption);
     const selection = `${selectionKey}|${kitMode ? "kit" : preview ? "preview" : "provider"}`;
     if (kitMode && current===selection && !options.appleMode && currentRecording===recording) {
       minimize(false);
@@ -1160,13 +1227,7 @@
     }
     if (current === selection && !kitMode) {
       if (preview && trigger) startPreview();
-      const captionLine = host.querySelector(".music-recording-caption");
-      if (captionLine) {
-        captionLine.textContent = caption;
-        captionLine.hidden = !caption;
-      }
-      const title = host.querySelector("#music-player-title");
-      if (title) title.textContent = subtitle;
+      updatePlayerIdentity(identity);
       const link = host.querySelector("[data-music-destination]");
       if (link && direct) link.href = direct.url;
       if (listingChanged) updateListingOptions(id, source, Boolean(inlineButton));
@@ -1203,13 +1264,19 @@
     const follow = source.match === "track" && root.AtlasJourney?.follow
       ? '<button type="button" data-follow-current>Follow the music</button>' : "";
     const retry=kitMode ? "" : '<button type="button" data-music-retry aria-controls="music-player-embed">Retry player</button>';
-    const explore=kitMode ? follow.replace("Follow the music","Explore connections") : follow;
-    const recovery = `<div class="music-player-recovery">${explore}${externalLink}${retry}${fullPlayer}</div>`;
+    const recovery = `<div class="music-player-recovery">${follow}${externalLink}${retry}${fullPlayer}</div>`;
     const offer = !kitMode && apple && program ? apple.offer(recording) : "";
     releasePreview();
-    host.innerHTML = `<div class="music-player-top"><div><span class="music-provider">${provider}${help}</span><strong id="music-player-title">${escape(subtitle)}</strong><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span></div><div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${recovery}${access}${offer}${media}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<p class="music-player-bottom">${escape(limits)}</p></details>`;
+    // Put the actual provider controls within reach on phones. Choose the
+    // order before mounting the iframe, since moving it would restart playback.
+    const embedFirst = !preview && !kitMode && root.matchMedia?.("(max-width:540px)")?.matches;
+    const playerBody = embedFirst ? access + media + recovery + offer : recovery + access + offer + media;
+    const artwork = playerCover(identity.cover);
+    const record = `<div class="music-player-record"><span class="music-player-cover" data-player-cover="${escape(identity.cover)}" aria-hidden="true"${artwork ? "" : " hidden"}>${artwork}</span><div class="music-player-identity"><span class="music-provider">${provider}${help}</span><strong id="music-player-title">${escape(identity.title)}</strong><span class="music-player-byline"${identity.byline ? "" : " hidden"}>${escape(identity.byline)}</span><span class="music-recording-caption"${caption ? "" : " hidden"}>${escape(caption)}</span><span class="music-player-lineup"${identity.lineup ? "" : " hidden"}>${identity.lineup}</span></div></div>`;
+    host.scrollTop = 0;
+    host.innerHTML = `<div class="music-player-top">${record}<div class="music-player-actions"><button type="button" data-music-minimize aria-controls="music-player-embed" aria-expanded="true" aria-label="Minimize player while listening">Minimize</button><button type="button" data-music-close aria-label="Close player and stop listening">Close ×</button></div></div>${playerBody}<details class="music-player-options"><summary>Services &amp; listening preferences</summary><div class="music-player-services" role="group" aria-label="Other listening services">${serviceOptions(id, source, Boolean(inlineButton))}</div>${supportControl(id)}${preferenceControl()}<p class="music-player-bottom">${escape(limits)}</p></details>`;
     host.insertAdjacentHTML?.("afterbegin", '<nav class="music-version-steps" aria-label="Switch recordings" hidden><button type="button" data-version-step="-1" aria-label="Previous recording">← Previous</button><button type="button" data-version-step="1" aria-label="Next recording">Next →</button></nav>');
-    if (!kitMode && program && recording) host.querySelector(".music-player-options").insertAdjacentHTML("beforebegin",
+    if (!kitMode && program && recording) host.querySelector(embedFirst ? ".music-player-recovery" : ".music-player-options").insertAdjacentHTML("beforebegin",
       '<div class="music-up-next" hidden></div>');
     host.hidden = false;
     if (kitMode) apple.begin(kitMode);
@@ -1251,12 +1318,21 @@
     else services.insertAdjacentHTML("afterend", supportControl(id));
   }
   function init(index) {
+    graph = index;
     resolve = createResolver(index);
+    versionKey = index.versionKey || (id => id);
     host = root.document?.getElementById("music-player");
     if (!root.document) return;
     syncComposition();
     if (bound) return;
     bound = true;
+    // Follow wrapping, text zoom, provider controls and the expanded dock
+    // without moving or re-creating the mounted player.
+    if (host && root.ResizeObserver) {
+      new root.ResizeObserver(() => {
+        root.document.documentElement.style.setProperty("--music-player-height", host.offsetHeight + "px");
+      }).observe(host, { box: "border-box" });
+    }
     if (host && root.AtlasApple) apple=root.AtlasApple.create({
       host, choices:id=>resolve.choices(id), current:()=>currentRecording, plan:appleProgram,
       activate:(id,appleMode,button)=>open(id,button,undefined,{appleMode}),
@@ -1321,7 +1397,10 @@
       if (event.target.matches?.("[data-music-preference]")) setPreference(event.target.value);
     });
     root.document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && host?.contains(event.target)) close();
+      if (event.key !== "Escape" || event.defaultPrevented || minimized || !current || !host?.contains(event.target)) return;
+      event.preventDefault();
+      minimize(true);
+      host.querySelector("[data-music-minimize]")?.focus({ preventScroll: true });
     });
   }
   const api = {

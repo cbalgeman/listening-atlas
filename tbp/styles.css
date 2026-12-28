@@ -27,6 +27,21 @@ input,
 select {
   font: inherit;
 }
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-inline-end: 26px;
+  background:
+    linear-gradient(45deg, transparent 50%, currentColor 50%) right 13px center / 5px 5px no-repeat,
+    linear-gradient(135deg, currentColor 50%, transparent 50%) right 8px center / 5px 5px no-repeat;
+}
+@media (forced-colors: active) {
+  select {
+    -webkit-appearance: auto;
+    appearance: auto;
+    background-image: none;
+  }
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -157,10 +172,10 @@ button:disabled {
 .sidebar select {
   width: 100%;
   margin: 10px 0 30px;
-  background: transparent;
+  background-color: transparent;
   border: 1px solid #bdc3b4;
   border-radius: 2px;
-  padding: 10px;
+  padding: 10px 26px 10px 10px;
   color: var(--ink);
   font-weight: 600;
 }
@@ -607,7 +622,7 @@ label.field {
 .field input,
 .field select {
   border: 1px solid #cbd0c2;
-  background: var(--white);
+  background-color: var(--white);
   padding: 8px 10px;
   color: var(--ink);
   border-radius: 2px;
@@ -615,11 +630,14 @@ label.field {
   font: 12px var(--sans);
   letter-spacing: 0;
 }
+.field select {
+  padding-inline-end: 26px;
+}
 .field.search {
   flex: 1;
   min-width: 180px;
 }
-.field input[type="number"] {
+#catalog-year {
   width: 100px;
 }
 .toolbar {
@@ -1137,7 +1155,7 @@ dialog h3 {
   }
   .sidebar select {
     margin: 0 0 12px;
-    padding: 8px;
+    padding: 8px 26px 8px 8px;
     width: 100%;
     font-size: 12px;
   }
@@ -1256,7 +1274,7 @@ dialog h3 {
   .toolbar .field.search {
     min-width: 100%;
   }
-  .field input[type="number"] {
+  #catalog-year {
     width: 100%;
   }
   .graph-toolbar .field {

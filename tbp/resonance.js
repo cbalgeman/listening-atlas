@@ -30,14 +30,17 @@
   const waves = '<svg class="ar-waves" aria-hidden="true" viewBox="0 0 760 240" preserveAspectRatio="none">' +
     Array.from({length:18}, (_, i) =>
       `<path pathLength="1" d="M-5 ${97+9*i} C160 ${140+4*i} 245 ${-130+i*12} 396 ${29+8*i} S660 ${210-i*6} 778 ${91+i*8}"/>`).join("") + "</svg>";
-  function artistHeader(entity, hasCareer) {
+  function artistHeader(entity, hasCareer, hasSongs) {
     const member = byId(entity.id);
+    const performances = hasCareer ? `<button type="button" data-mf-action="career">${member ? "Career timeline" : "Performances"} ↓</button>` : "";
+    const writing = hasSongs ? '<button type="button" data-mf-action="authored">Songwriting ↓</button>' : "";
     return `<header class="ar-hero" style="--ar-ink:${member?.color || "#e2ceaa"}">
       ${waves}${atlas.artistMark(entity.id)}
-      <div><span class="ar-kind">${member ? "The Bad Plus" : "Musician"}</span>
+      <div><span class="ar-kind">${member ? "The Bad Plus" : "Selected credits"}</span>
       <h1 tabindex="-1">${esc(entity.name)}</h1>${member ? `<span>${esc(member.part)}</span>` : ""}
-      ${hasCareer ? '<button type="button" data-mf-action="career">Career timeline ↓</button>' : ""}
-      ${member ? `<a class="ar-together" href="#together?with=${member.key}">Played together →</a>` : ""}</div>
+      ${member ? "" : '<span class="ar-scope">This partial discography follows connections to The Bad Plus and its members.</span>'}
+      <nav class="ar-jumps" aria-label="Explore this musician">${member ? performances + writing : writing + performances}
+      ${member ? `<a class="ar-together" href="#together?with=${member.key}">Played together →</a>` : ""}</nav></div>
     </header>`;
   }
   function entityId(node) {
@@ -47,6 +50,8 @@
       atlas.destination(hash) || new URLSearchParams(hash.slice(1)).get("focus");
   }
   function artOf(node) {
+    if (node?.matches(".la-album-row .la-song .mf-track-title[data-mf-version]"))
+      return find("#focus-stage .la-record .la-cover");
     return find(artwork, node) || find("[data-av-cover] .av-art", node?.closest(".av-hero"))
       || find(artwork, node?.closest(".la-choice-row,.aj-side,.mf-version,.la-record"));
   }
@@ -66,6 +71,21 @@
   }
   function remember(e) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button) return;
+    const play = e.target.closest("[data-music-listen]");
+    if (play && !play.closest("#music-player") && enabled()) {
+      const nearby = artOf(play) || find(artwork,play.closest(".at-tune,.at-tracks>div,.mf-track-row,.la-version-row"));
+      const box = visible(rect(nearby)) ? rect(nearby) : rect(play);
+      clear();
+      const token = serial;
+      frame = root.requestAnimationFrame(() => {
+        if (token !== serial || !enabled()) return;
+        frame = 0;
+        const end = find("#music-player:not([hidden]) .music-player-cover");
+        const cover = end && (find(artwork,end) || end);
+        if (cover) fly({box,art:cover.cloneNode(true),dock:true},end);
+      });
+      return;
+    }
     const node = e.target.closest(clickable);
     if (!node) return;
     const id = entityId(node);
@@ -101,8 +121,13 @@
     if (Math.abs(dx)+Math.abs(dy) < 4) return;
     const shell = doc.createElement("div");
     shell.className = "ar-flight";
-    shell.dataset.direction = source.reverse ? "back" : "forward";
-    Object.assign(shell.style,{left:to.left+"px",top:to.top+"px",width:to.width+"px",height:to.height+"px"});
+    shell.dataset.direction = source.dock ? "player" : source.reverse ? "back" : "forward";
+    Object.assign(shell.style, {
+      left: `${to.left + (source.dock ? 0 : root.scrollX)}px`,
+      top: `${to.top + (source.dock ? 0 : root.scrollY)}px`,
+      width: `${to.width}px`,
+      height: `${to.height}px`,
+    });
     shell.append(a);
     const remove = layer(shell);
     const scale = b.width/to.width, sign = dx < 0 ? -1 : 1;

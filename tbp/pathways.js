@@ -29,8 +29,8 @@ function focusLink(id, opts = {}) {
 }
 
 // A typographic tile remains underneath if a cover is unavailable or offline.
-function coverTile(id, variant = "", eager = false) {
-  const e = entity(id);
+function coverTile(id, variant = "", eager = false, fallback = null) {
+  const e = entity(id) || fallback;
   if (!e) return "";
   const item = window.albumArtwork?.[id];
   const source = item && safeURL(item.url);
@@ -180,7 +180,9 @@ function showSearchResults() {
     ? focusIndex.search(query)
     : [...new Set([window.ListeningAtlas.band, ...window.ListeningAtlas.members.map(m => m.id),
         ...state.data.subjects])].map(entity).filter(Boolean);
-  const listings = focusIndex.groupListings(results);
+  const listings = focusIndex.groupListings(results.filter(e =>
+    e.type === "recording" ? !focusIndex.recordingContext(e.id).bootleg :
+    ["release","release_group"].includes(e.type) ? focusIndex.releaseType(e) !== "bootleg" : true));
   const hits = listings.slice(0, finderLimit);
   $("#finder-results").innerHTML = hits.length
     ? hits
@@ -190,40 +192,43 @@ function showSearchResults() {
           let hint = [catalogLabel(e), focusIndex.billing(e.id), dated.dateBasis === "session" ? `Recorded ${year(dated.date)}` : year(dated.date)].filter(Boolean);
           if (e.type === "recording") {
             const rec = focusIndex.track(e.id);
+            const context = focusIndex.recordingContext(rec);
             const release =
               rec?.representativeAlbum || rec?.releases?.find((r) => r.date === rec.releaseDate) ||
               rec?.albums?.[0];
             art = release?.id;
             hint = [
-                typeName(e.type),
+                context.original ? "Original artist" : context.reference ? "Reference recording" : typeName(e.type),
                 (rec?.artists?.length ? rec.artists : rec?.releaseArtists || []).map(artist => artist.name).join(" & "),
                 release?.name === e.name
                   ? focusIndex.releaseLabel(release)
                   : release?.name,
                 rec?.dateBasis === "session" ? `Recorded ${year(rec.date)}` : year(rec?.date),
-                rec?.editionHint,
+                rec?.listeningHint,
               ].filter(Boolean);
           } else if (e.type === "composition") {
             const song = focusIndex.song(e.id);
-            const count = song.totalVersionCount ?? song.interpretations.length;
-            hint = song.includesEditionListings ? ["Composition", `${count} listings across editions`] : ["All linked versions", `${count} recording${count === 1 ? "" : "s"}`,
+            const info = focusIndex.versionSummary(song.interpretations);
+            hint = [info.detail ? "Composition" : "All linked versions", info.description,
               song.identityLinks?.some(link => ["inferred", "probable"].includes(link.detail?.identity_status)) ? "includes probable work identity" : ""].filter(Boolean);
           }
           const text = `${art ? coverTile(art, "la-art") : ""}<span class="la-result-copy">${esc(e.name)}<small>${esc(hint.join(" · "))}</small></span><span aria-hidden="true">→</span>`;
           if (e.type === "recording") {
+            const extra = editions.length === 1 && focusIndex.track(editions[0].id).editionHint === "Radio edit"
+              ? focusIndex.variantLabel(editions[0]) : editions.length === 1 ? "1 other edition" : editions.length + " other editions";
             const alternatives = editions.length
-              ? `<details class="finder-editions"><summary>${editions.length === 1 ? "1 other listing" : editions.length + " other listings"} on this album</summary>${editions.map(item => {
+              ? `<details class="finder-editions"><summary>${esc(extra)}</summary>${editions.map(item => {
                   const rec = focusIndex.track(item.id);
                   return `<a href="${esc(focusLink(item.id))}" aria-label="${esc(item.name + " · " + rec.editionHint)}">${esc([rec.editionHint, year(rec.releaseDate)].filter(Boolean).join(" · "))} ↗</a>`;
                 }).join("")}</details>` : "";
             const recording = `<a class="finder-result" href="${esc(focusLink(e.id))}">${text}</a>`;
             const song = focusIndex.song(e.id);
             const work = focusIndex.track(e.id)?.works?.[0]?.id || song?.possibleCompositionId;
-            const versions = song?.totalVersionCount ?? song?.interpretations?.length;
-            if (work && versions) {
-              const label = song.includesEditionListings ? "Compare listings" : song?.possibleCompositionId ? "Possible versions · " + versions :
-                versions > 1 ? "All versions · " + versions : "Composition";
-              return `<div class="finder-result-group">${recording}<a class="mf-link" href="${esc(focusLink(work, { scope: "all" }))}">${label} ↗</a>${alternatives}</div>`;
+            const info = work && focusIndex.versionSummary(focusIndex.song(work).interpretations);
+            if (info?.main.length) {
+              const label = song.possibleCompositionId ? "Possible match · " + info.description :
+                info.main.length === 1 && !info.detail ? "Composition" : info.link;
+              return `<div class="finder-result-group">${recording}<a class="mf-link" href="${esc(focusLink(work, { scope: "all", version:e.id }))}">${label} ↗</a>${alternatives}</div>`;
             }
             return recording + alternatives;
           }

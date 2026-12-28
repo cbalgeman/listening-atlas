@@ -21,7 +21,6 @@
   .masthead { gap:2px }
   .masthead .wordmark { font-size:17px }
   .at-actions { column-gap:10px }
-  .at-actions .at-hear { padding-inline:9px }
 }
 .aj-open .workspace { display:block; max-width:1180px; margin:auto }
 .aj-open #main {
@@ -53,9 +52,9 @@
 .aj-caption { color:#dfebdf; font:13px/1.5 var(--sans) }
 .aj-caption a { display:inline-block; padding:4px 5px; border-radius:3px }
 .aj-stage a:hover { text-decoration:underline }
-.aj-back { display:block; text-align:left; margin:-10px 16px 4px; padding:6px 0; color:inherit;
+.aj-back { display:block; text-align:left; margin:-10px 16px 4px; padding:6px 4px; max-width:calc(100% - 32px); color:inherit;
   background:none; border:none; min-height:44px; font:550 13px/1.35 var(--sans); overflow-wrap:anywhere }
-.aj-back:hover { text-decoration:underline }
+.aj-back:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:3px }
 .aj-part { display:inline-flex; align-items:center; gap:6px; margin-top:6px; color:#e9e1cb; font:550 13px/1.25 var(--sans) }
 .aj-caption .atlas-voice-dot, .aj-copy .atlas-voice-dot { margin-right:6px; vertical-align:baseline }
 .aj-caption .atlas-voice-dot { border-color:#efe6cd96 }
@@ -213,7 +212,8 @@ button[data-aj-side] { display:flex; flex-direction:column; align-items:center; 
 .as-cards small { display:block; margin-top:4px; font:13px/1.35 var(--sans); color:#d2dfd2 }
 .as-preview p { font:17px/1.35 var(--serif); text-wrap:balance; margin:16px 0 0; color:#fae6b9 }
 #share-dialog label { display:block; margin:16px var(--inset) 0; font:600 13px var(--sans) }
-#share-dialog select, #share-dialog input { width:100%; min-width:0; display:block; padding:8px; min-height:44px; margin-top:6px; background:white; color:inherit; font:16px var(--sans); border:1px solid #b4c9b9; border-radius:4px; text-overflow:ellipsis }
+#share-dialog select, #share-dialog input { width:100%; min-width:0; display:block; padding:8px; min-height:44px; margin-top:6px; background-color:white; color:inherit; font:16px var(--sans); border:1px solid #b4c9b9; border-radius:4px; text-overflow:ellipsis }
+#share-dialog select { padding-inline-end:26px }
 #share-dialog input { width:calc(100% - 2 * var(--inset)); margin:0 var(--inset) }
 .as-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:16px var(--inset) 6px }
 .as-actions button { background:transparent; border:1px solid #acc4b9; border-radius:4px; color:#0d5145; min-height:44px; padding:0 10px; font:600 14px/1.2 var(--sans) }

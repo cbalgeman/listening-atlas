@@ -64,6 +64,8 @@ let entities = new Map(),
 let focusIndex, focusController;
 const entity = (id) => entities.get(id);
 const name = (id) => entity(id)?.name || id || "Unspecified";
+const focusName = ({id, version}) => entity(id)?.type === "composition"
+  ? focusIndex.songTitle(id, version) : entity(id)?.name || "Page not found";
 const byId = (id) => esc(name(id));
 const year = (value) =>
   /^\d{4}/.test(String(value || "")) ? String(value).slice(0, 4) : "";
@@ -239,6 +241,7 @@ function warmCatalog() {
 function catalogItems() {
   const c = state.catalog,
     scope = catalogScope();
+  const byMatch = c.q && focusIndex.searchRanker?.(c.q);
   function matchesType(e) {
     if (e.type === "playlist")
       return (!c.type || c.type === "playlist") && focusIndex.isDiscoverable(e);
@@ -267,6 +270,7 @@ function catalogItems() {
     )
     .sort(
       (a, b) =>
+        (byMatch && byMatch(a,b)) ||
         (catalogDate(b) || "").localeCompare(catalogDate(a) || "") ||
         a.name.localeCompare(b.name),
     ).filter(e => {
@@ -282,9 +286,17 @@ function catalogRelease(e) {
     ? focusIndex.albumCard(e.id) : e;
 }
 function catalogDate(e) {
+  if (e.type === "composition" && !e.date) return focusIndex.datedSource(e.id)?.track.date;
   return e.type === "recording" ? focusIndex.track(e.id)?.date : catalogRelease(e).date;
 }
 function catalogDateLabel(e) {
+  if (e.type === "composition" && !e.date) {
+    const source = focusIndex.datedSource(e.id);
+    if (source) {
+      const {original,track:t} = source;
+      return `${original ? "Original" : "Reference"} ${t.dateBasis === "session" ? "recorded" : "released"} ${t.date.slice(0,4)}`;
+    }
+  }
   const item = catalogRelease(e);
   return item.dateBasis === "session" ? `Recorded ${item.date}` : catalogDate(e);
 }
@@ -295,17 +307,17 @@ function catalogContext(e) {
     const artists = direct.length ? direct : track.releaseArtists || [];
     return [artists.map(artist => artist.name).join(" & ") + (!direct.length && artists.length ? " (release artist)" : ""),
       (track.albums || []).map(album => album.name).join(" / "),
-      track.editionHint,
+      track.listeningHint,
       track.dateBasis === "session" ? `Session ${track.date}` :
         track.albumSession ? `Album sessions ${track.albumSession.split("/").join(" – ")} · Exact take date unknown` : "",
       track.releaseDate ? `Release ${track.releaseDate}${track.dateBasis === "release" && !track.albumSession ? " · Session date unknown" : ""}` : "",
       !track.date && !track.albumSession ? "Date not documented" : ""].filter(Boolean).join(" · ");
   }
   if (e.type === "composition") {
-    const song = focusIndex.song(e.id), count = song.totalVersionCount;
+    const song = focusIndex.song(e.id);
     const ids = song.works.length;
     const probable = song.identityLinks.some(link => ["inferred", "probable"].includes(link.detail?.identity_status || link.detail?.match_status));
-    return [song.writers.map(writer => writer.name).join(" & "), song.includesEditionListings ? `${count} listings across editions` : `${count} linked recording${count === 1 ? "" : "s"}`,
+    return [song.writers.map(writer => writer.name).join(" & "), 
       ids > 1 ? `${ids} separate source identities${probable ? "; probable composition identity" : ""}` : ""].filter(Boolean).join(" · ");
   }
   if (isRelease(e)) return [focusIndex.billing(e.id), catalogDateLabel(e)].filter(Boolean).join(" · ");
@@ -315,8 +327,12 @@ function catalogVersions(e) {
   if (!["recording", "composition"].includes(e.type)) return "";
   const song = focusIndex.song(e.id);
   const target = e.type === "composition" ? e.id : focusIndex.track(e.id)?.works?.[0]?.id || song.possibleCompositionId;
-  if (!target || !song.totalVersionCount) return "";
-  return `<a class="mf-link" href="${esc(focusLink(target, { scope: "all" }))}">${song.includesEditionListings ? "All listings" : song.possibleCompositionId ? "Possible versions" : "All versions"} · ${song.totalVersionCount} ↗</a>`;
+  if (!target) return "";
+  const work = target === e.id ? song : focusIndex.song(target);
+  const info = focusIndex.versionSummary(work.interpretations);
+  if (!info.main.length) return "";
+  const label = song.possibleCompositionId ? "Possible match · " + info.description : info.link;
+  return `<a class="mf-link" href="${esc(focusLink(target, { scope: "all", version:e.type === "recording" ? e.id : "" }))}">${esc(label)} ↗</a>`;
 }
 function catalog() {
   const c = state.catalog,
@@ -332,7 +348,7 @@ function catalog() {
       .map((t) => option(t.value, t.label, c.type))
       .join(
         "",
-      )}${option("recording", "Recordings", c.type)}${option("composition", "Compositions", c.type)}${option("edition", "Release editions", c.type)}</select></label><label class="field">RECORDED OR RELEASED<input id="catalog-year" type="number" min="1900" max="2100" placeholder="Any year" value="${esc(c.year)}"></label><label class="field">SCOPE<select id="catalog-scope">${option("artist", "Artist & ensembles", c.scope)}${option("all", "Whole archive", c.scope)}</select></label></div><div class="results-summary"><span role="status">${items.length} ${items.length === 1 ? "match" : "matches"} · ${c.scope === "all" ? "whole archive" : esc(name(state.subject)) + " & associated ensembles"}</span><div class="view-options"><button class="button small" id="catalog-cards" aria-pressed="${c.mode === "cards"}">Cards</button><button class="button small" id="catalog-table" aria-pressed="${c.mode === "table"}">List</button></div></div><div id="catalog-results">${catalogResults(items)}</div>`
+      )}${option("recording", "Recordings", c.type)}${option("composition", "Compositions", c.type)}${option("edition", "Release editions", c.type)}</select></label><label class="field">RECORDED OR RELEASED<input id="catalog-year" type="text" inputmode="numeric" maxlength="4" placeholder="Any year" value="${esc(c.year)}"></label><label class="field">SCOPE<select id="catalog-scope">${option("artist", "Artist & ensembles", c.scope)}${option("all", "Whole archive", c.scope)}</select></label></div><div class="results-summary"><span role="status">${items.length} ${items.length === 1 ? "match" : "matches"} · ${c.scope === "all" ? "whole archive" : esc(name(state.subject)) + " & associated ensembles"}</span><div class="view-options"><button class="button small" id="catalog-cards" aria-pressed="${c.mode === "cards"}">Cards</button><button class="button small" id="catalog-table" aria-pressed="${c.mode === "table"}">List</button></div></div><div id="catalog-results">${catalogResults(items)}</div>`
   );
 }
 function catalogResults(items) {
@@ -667,6 +683,129 @@ function showRelatedContext(id) {
     ? `<details class="other-paths"><summary>Instruments & styles</summary><div class="artist-chips overview-facts">${uniqueTags.map((e) => button(e.id, esc(e.name))).join("")}</div></details>`
     : "";
 }
+const pageControl = "a[href],button,summary,input,select,textarea";
+const pageDetails = "#content details,#focus-stage details";
+const atlasVisits = new Map();
+const atlasVisitPrefix = `${Date.now()}-`;
+let atlasVisit, atlasHash, atlasRestore, atlasTraversing, atlasVisitCount = 0;
+
+function controlKey(node) {
+  if (node.id) return node.id;
+  const attributes = [...node.attributes]
+    .filter(({name}) => /^(href|name|data-.+)$/.test(name))
+    .map(({name,value}) => [name,value]);
+  const group = node.closest("[data-track],[data-recs],[data-tg-release],[data-version-row]");
+  const context = group && [group.dataset.track,group.dataset.recs,group.dataset.tgRelease,group.dataset.versionRow];
+  const label = node.tagName === "DETAILS" ? node.querySelector(":scope > summary")?.textContent.trim() : node.textContent.trim();
+  return JSON.stringify([node.tagName,attributes,context,attributes.length ? "" : label]);
+}
+function locateControl(node) {
+  if (node.id) return {id:node.id};
+  const key = controlKey(node);
+  const tag = node.tagName.toLowerCase();
+  const matches = $$(tag).filter(target => controlKey(target) === key);
+  return {tag,key,at:matches.indexOf(node)};
+}
+function isVisibleControl(node) {
+  if (!node || node.disabled || !node.getClientRects().length ||
+      node.closest("[hidden],[inert],dialog:not([open])")) return false;
+  const visible = node.checkVisibility ? node.checkVisibility({visibilityProperty:true,checkVisibilityCSS:true}) :
+    window.getComputedStyle(node).visibility === "visible";
+  if (!visible) return false;
+  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+    if (parent.matches("details:not([open])") && !parent.querySelector(":scope > summary")?.contains(node)) return false;
+  }
+  return true;
+}
+function rememberAtlasControl(event) {
+  if (!atlasVisit || !event.isTrusted || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button) return;
+  const node = event.target.closest?.(pageControl);
+  if (!node) return;
+  const visit = atlasVisits.get(atlasVisit) || {};
+  visit.control = node.closest("dialog") ? null : locateControl(node);
+  atlasVisits.set(atlasVisit, visit);
+  if (node.matches("a[href^='#']") && node.hash !== location.hash) saveAtlasPage();
+}
+function saveAtlasPage(rememberPlayer = false) {
+  if (!atlasVisit) return;
+  const visit = atlasVisits.get(atlasVisit) || {};
+  const sections = $$(pageDetails).map(node => ({key:controlKey(node),open:node.open}));
+  Object.assign(visit, {
+    scroll:window.scrollY,
+    sections,
+    era:$(".at-filter [aria-pressed=true]")?.dataset.era,
+    focus:focusController?.snapshot(),
+    pair:state.view === "discover" ? window.AtlasJourney.snapshot() : null,
+  });
+  if (rememberPlayer || visit.player || state.view === "discover") visit.player = {
+    id:window.MusicPlayback.currentId(),
+    minimized:$("#music-player")?.dataset.minimized === "true",
+  };
+  atlasVisits.set(atlasVisit, visit);
+}
+function markAtlasPage() {
+  const navigation = window.history;
+  if (!navigation) return;
+  atlasVisit = navigation.state?.atlasVisit;
+  if (!atlasVisit) {
+    atlasVisit = atlasVisitPrefix + ++atlasVisitCount;
+    navigation.replaceState({...navigation.state,atlasVisit}, "");
+  }
+  if (navigation.scrollRestoration === "auto") navigation.scrollRestoration = "manual";
+  atlasHash = location.hash;
+}
+function restoreAtlasPage(saved) {
+  if (!saved) return;
+  if (saved.player?.id && saved.player.id === window.MusicPlayback.currentId())
+    window.MusicPlayback.minimize(saved.player.minimized);
+  const sections = new Map();
+  for (const {key,open} of saved.sections || []) {
+    if (!sections.has(key)) sections.set(key, []);
+    sections.get(key).push(open);
+  }
+  for (const node of $$(pageDetails)) {
+    const open = sections.get(controlKey(node))?.shift();
+    if (open !== undefined && node.open !== open) node.open = open;
+  }
+  const visit = atlasVisit;
+  requestAnimationFrame(() => {
+    if (atlasVisit !== visit) return;
+    if (Number.isFinite(saved.scroll)) {
+      window.scrollTo(0,saved.scroll);
+      delete saved.scroll;
+      const entry = window.history.state;
+      if (Number.isFinite(entry?.atlasOrigin?.scroll) || Number.isFinite(entry?.musicFocus?.scroll)) {
+        const snapshot = {...entry};
+        for (const key of ["atlasOrigin","musicFocus"]) {
+          if (!Number.isFinite(snapshot[key]?.scroll)) continue;
+          snapshot[key] = {...snapshot[key]};
+          delete snapshot[key].scroll;
+        }
+        window.history.replaceState(snapshot, "");
+      }
+    }
+    const control = saved.control?.id ? document.getElementById(saved.control.id) :
+      saved.control && $$(saved.control.tag).filter(node => controlKey(node) === saved.control.key)[saved.control.at];
+    const heading = $("#focus-stage:not([hidden]) h1") || $("#content h1");
+    const target = isVisibleControl(control) ? control : heading;
+    if (target === heading) heading?.setAttribute("tabindex", "-1");
+    target?.focus({preventScroll:true});
+  });
+}
+function atlasPageTitle() {
+  if (state.view === "opportunities") return "Atlas";
+  const heading = $("#focus-stage:not([hidden]) h1") || $("#content h1");
+  return heading?.textContent.trim() || document.title.split(" · Listening Atlas")[0];
+}
+function openAtlasPage(hash, pairBack, prepare) {
+  if (hash === location.hash) return;
+  saveAtlasPage(Boolean(pairBack));
+  if (prepare?.() === false) return;
+  window.history.pushState(pairBack ? {pairBack} : null, "", hash);
+  route();
+}
+window.AtlasNavigation = {open:openAtlasPage, save:saveAtlasPage, title:atlasPageTitle};
+
 function render() {
   if (!state.data) return;
   const views = {
@@ -688,7 +827,7 @@ function render() {
   document.body.classList.toggle("at-together", state.view === "together");
   $(".sidebar").hidden = home || mapOpen || discover || state.view === "together";
   if (mapOpen) {
-    if (focusController) focusController.sync();
+    if (focusController) focusController.sync(atlasRestore?.focus);
     else {
       $("#content").replaceChildren();
       focusController = window.MusicFocus.mount({
@@ -698,16 +837,20 @@ function render() {
         artworks: window.albumArtwork || {},
         initialId: state.subject,
         startingArtist: () => state.subject,
+        restored: atlasRestore?.focus,
+        managedNavigation: true,
         onEvidence: (ids) =>
           showDialog(`<h2 id="detail-title">Sources</h2>${evidenceHTML(ids)}`),
         onNavigate: id => {
+          markAtlasPage();
           if (state.data.subjects.includes(id)) {
             state.subject = id;
             $("#subject").value = id;
           }
           showRelatedContext(id);
-          document.title = name(id) + " · Listening Atlas";
-          window.AtlasListening.page(id);
+          const focus = focusPage(id);
+          document.title = focusName(focus) + " · Listening Atlas";
+          window.AtlasListening.page(id, state.view, focus.version);
         },
       });
     }
@@ -717,21 +860,17 @@ function render() {
     focusController?.destroy();
     focusController = null;
     if ((staticDemo && ["exports", "audit"].includes(state.view)) || !Object.hasOwn(views, state.view)) state.view = "opportunities";
-    const entry = home && history.state?.atlasHome;
-    const upgraded = home && window.ListeningAtlas.finishOpening($("#content"), entry?.keepPicks);
+    const era = home && atlasRestore?.era;
+    const upgraded = home && window.ListeningAtlas.finishOpening($("#content"), focusIndex);
     if (!upgraded) $("#content").innerHTML = home
-      ? window.ListeningAtlas.home(entry?.keepPicks) : views[state.view]();
-    if (discover) window.AtlasJourney.enter();
+      ? window.ListeningAtlas.home(focusIndex) : views[state.view]();
+    if (discover) window.AtlasJourney.enter({restoring:Boolean(atlasRestore)});
     if (state.view === "together") window.AtlasTogether.wire($("#content"), focusIndex);
     if (home) {
       window.ListeningAtlas.wire($("#content"));
       if (window.requestIdleCallback) window.requestIdleCallback(warmCatalog);
       else window.setTimeout(warmCatalog, 300);
-      if (entry) {
-        document.querySelector(".at-filter [data-era='"+Number(entry.era)+"']")?.click();
-        if (!upgraded || !window.scrollY)
-          requestAnimationFrame(()=>{if(state.view==="opportunities")window.scrollTo(0,entry.scroll);});
-      }
+      if (era !== undefined) $(".at-filter [data-era='"+Number(era)+"']")?.click();
     }
   }
   $$("[data-view]").forEach((a) => {
@@ -754,11 +893,15 @@ function render() {
     pathways: "Discovery pathways",
     exports: "Exports & sources",
   };
-  document.title = home ? "Listening Atlas · The Bad Plus" :
-    (mapOpen ? name(focusController.getState().id) : titles[state.view]) + " · Listening Atlas";
-  window.AtlasListening.page(mapOpen ? focusController.getState().id : "", state.view);
+  const focus = mapOpen ? focusPage(focusController.getState().id) : null;
+  document.title = home ? "The Bad Plus · Listening Atlas" :
+    (focus ? focusName(focus) : titles[state.view]) + " · Listening Atlas";
+  window.AtlasListening.page(focus?.id || "", state.view, focus?.version);
   window.MusicPlayback.syncComposition();
   if (!mapOpen) window.AtlasResonance?.paint(state.view);
+}
+function focusPage(id) {
+  return {id, version:$("#focus-stage .av-picker")?.dataset.avChosen || ""};
 }
 function route() {
   if (!state.data) return showOpening();
@@ -771,7 +914,7 @@ function route() {
     $("#subject").value = currentId;
   }
   const previous = state.view;
-  if (shared || previous === "discover") window.AtlasJourney.route(location.hash);
+  if (fragment === "discover" || previous === "discover") window.AtlasJourney.route(location.hash, atlasRestore?.pair);
   if (previous === "discover" && fragment !== "discover") window.MusicPlayback.minimize(true);
   state.view = alias || fragment.startsWith("focus=")
     ? "dna"
@@ -779,23 +922,27 @@ function route() {
   if (state.view !== "dna" && !["catalog","audit","overview","pathways","exports","discover","together"].includes(state.view))
     state.view = "opportunities";
   const openingHome = state.view === "opportunities" && $("#content").querySelector("[data-opening-home]");
-  if (!openingHome && (state.view !== "dna" || previous !== "dna" || alias)) window.scrollTo(0, 0);
+  if (!atlasRestore && !openingHome && (state.view !== "dna" || previous !== "dna" || alias)) window.scrollTo(0, 0);
   if (state.view === "dna" && previous !== "dna" && previous && !history.state?.musicFocus)
     history.replaceState({...history.state, atlasEntry:true}, "");
   render();
+  markAtlasPage();
+  restoreAtlasPage(atlasRestore);
+  atlasRestore = null;
+  atlasTraversing = false;
 }
 function updateInput(element, callback) {
-  if (element.id.startsWith("catalog-")) state.catalog.limit = 36;
-  const value = element.value;
-  callback(value);
-  const id = element.id;
-  const start = element.selectionStart;
+  const {id, value, selectionStart, selectionEnd, selectionDirection} = element;
+  const normalize = id === "catalog-year" ? text => text.replace(/\D/g, "").slice(0, 4) : text => text;
+  if (id.startsWith("catalog-")) state.catalog.limit = 36;
+  callback(normalize(value));
   render();
   const next = document.getElementById(id);
   if (next) {
-    next.focus();
-    if (start != null && next.type === "search")
-      next.setSelectionRange(start, start);
+    next.focus({preventScroll:true});
+    if (selectionStart != null)
+      next.setSelectionRange(normalize(value.slice(0, selectionStart)).length,
+        normalize(value.slice(0, selectionEnd)).length, selectionDirection);
   }
 }
 document.addEventListener("input", (event) => {
@@ -847,11 +994,6 @@ document.addEventListener("change", (event) => {
     updateInput(el, (v) => (state.audit[id.slice(6)] = v));
 });
 document.addEventListener("click", (event) => {
-  if (state.data && state.view==="opportunities" && event.target.closest('a[href^="#"]')) {
-    const era = document.querySelector(".at-filter [aria-pressed=true]")?.dataset.era ?? "-1";
-    const keepPicks = Boolean(document.querySelector(".at-kept"));
-    history.replaceState({...history.state,atlasHome:{era,scroll:window.scrollY,keepPicks}},"");
-  }
   if (event.target.closest("a.skip")) {
     event.preventDefault();
     $("#main").focus();
@@ -961,7 +1103,30 @@ document.addEventListener(
   },
   true,
 );
-window.addEventListener("hashchange", route);
+document.addEventListener("click", rememberAtlasControl, true);
+document.addEventListener("change", rememberAtlasControl, true);
+function prepareAtlasTraversal(visit) {
+  if (!state.data || !atlasVisit || visit === atlasVisit) return false;
+  saveAtlasPage();
+  atlasRestore = atlasVisits.get(visit) || null;
+  atlasTraversing = true;
+  return true;
+}
+window.addEventListener("popstate", event => {
+  const visit = event.state?.atlasVisit;
+  if (!prepareAtlasTraversal(visit)) return;
+  requestAnimationFrame(() => {
+    // Focus filters can create two history entries at the same address.
+    // Those traversals have no hashchange to finish rendering the page.
+    if (atlasTraversing && window.history.state?.atlasVisit === visit) route();
+  });
+});
+window.addEventListener("hashchange", () => {
+  const visit = window.history?.state?.atlasVisit;
+  if (atlasVisit && atlasVisit === visit && atlasHash === location.hash) return;
+  if (!atlasTraversing) prepareAtlasTraversal(visit);
+  route();
+});
 $("#atlas-privacy").addEventListener("click", () => {
   const analytics = window.AtlasAnalytics;
   const active = analytics?.enabled();
@@ -992,6 +1157,16 @@ function showOpening() {
   const content = $("#content");
   document.body.classList.add("at-home");
   $("#status").hidden = true;
+  if (location.protocol === "file:") {
+    // Browsers restrict local JSON reads. The source page also needs /api/explore.
+    const suffix = esc(location.search + location.hash);
+    content.innerHTML = `<section class="at-opening"><h1>Listening Atlas</h1>
+      <p>The catalog needs a web server. This file can’t load it on its own.</p>
+      <a class="at-direct" href="http://127.0.0.1:8765/listening-atlas/tbp/${suffix}">Open local preview →</a>
+      <a class="at-direct" href="https://cbalgeman.github.io/listening-atlas/tbp/${suffix}">Open the published Atlas ↗</a>
+      <p>If the preview server is stopped, run <code>python3 -m http.server 8765 --bind 127.0.0.1 --directory output/atlas-two-repos</code> from the project folder.</p></section>`;
+    return;
+  }
   content.innerHTML = window.ListeningAtlas.opening(location.hash, openingFailed);
   window.ListeningAtlas.wire(content);
   content.querySelector("[data-atlas-retry]")?.addEventListener("click", init, {once:true});
@@ -1075,6 +1250,7 @@ async function readCatalog() {
 async function init() {
   openingFailed = false;
   showOpening();
+  if (location.protocol === "file:") return;
   try {
     const data = await readCatalog();
     data.evidence = data.proofs.map(([id, ref, status, confidence, format]) => {

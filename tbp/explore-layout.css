@@ -439,6 +439,9 @@ main {
   font-size: 11px;
   font-weight: 400;
 }
+.mf-artist-group > .mf-album-grid {
+  margin-top: 14px;
+}
 .mf-artist-song-row {
   display: grid;
   grid-template-columns: 65px minmax(0, 1fr) auto;
@@ -661,7 +664,7 @@ main {
     margin: 0 0 6px;
     width: auto;
     max-width: 100%;
-    padding: 5px 10px;
+    padding: 5px 26px 5px 10px;
     font-size: 12px;
   }
   .sidebar nav {

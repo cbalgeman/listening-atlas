@@ -6,14 +6,13 @@
   const members = new Map(root.ListeningAtlas.members.map(p => [p.id, p]));
   const storeKey = "listening-atlas.tbp.set.v1", limit = 50;
   const query = selector => document.querySelector(selector);
-  const repeat = (n, fn) => Array.from({length:n}, (_, i) => fn(i)).join("");
   const tone = person => members.get(person?.id)?.color || "#eee4c9";
   const dot = person => root.ListeningAtlas.voiceDot?.(person.id) || "";
   const personLink = person => `<a data-aj-ink="${esc(person.id)}" href="${esc(focusLink(person.id))}">${dot(person)}${esc(person.name)}</a>`;
   let index, engine, deck, pickHistory, offset = 0, set = [], temporary = false;
-  let sharing, shared, pairEntry;
+  let sharing, shared;
   const opened = () => document.body.classList.contains("aj-open");
-  const fresh = () => set.slice(-12).map(item => item.id);
+  const fresh = (visitIds = []) => [...set.map(item => item.id), ...visitIds.slice(-6)];
   const exact = id => {
     if (typeof id !== "string" || index.entity(id)?.type !== "recording") return false;
     const s = player.resolve(id);
@@ -22,16 +21,16 @@
   function item(id, pair = [id]) {
     return {id, pair};
   }
-  function route(hash) {
+  function snapshot() {
+    return deck && {...deck, recent:pickHistory, offset, hash:location.hash};
+  }
+  function route(hash, saved) {
     shared = sharing?.parse(hash);
-    if (pairEntry && hash === pairEntry.hash)
-      history.replaceState({...history.state, pairFrom:pairEntry.from}, "");
-    pairEntry = null;
     // A comparison can lead to another comparison. Preserve its visible page
     // independently from Recent or a change to the currently playing song.
-    const snapshot = hash.startsWith("#discover") && history.state?.atlasPair;
-    if (snapshot?.hash === hash && !shared?.unavailable && snapshot.pair?.length === 2 &&
-        snapshot.pair.includes(snapshot.id) && engine.connection(...snapshot.pair)) {
+    const snapshot = hash.startsWith("#discover") && (saved || root.history?.state?.atlasPair);
+    if (snapshot?.hash === hash && !shared?.unavailable && snapshot.pair?.includes(snapshot.id) &&
+        (snapshot.pair.length === 1 || snapshot.pair.length === 2 && engine.connection(...snapshot.pair))) {
       deck = item(snapshot.id,snapshot.pair);
       pickHistory = snapshot.recent;
       offset = snapshot.offset;
@@ -120,24 +119,40 @@
   function play(next, trigger, origin) {
     if (!next || !exact(next.id)) return;
     const previous = deck;
-    deck = next;
-    trigger.dataset.journeyOrigin = origin;
-    trigger.dataset.versionCaption = listening.label(index.track(next.id));
-    player.open(next.id, trigger);
-    if (player.currentId() !== next.id) {
-      deck = previous;
-      return;
+    const startPlayback = () => {
+      deck = next;
+      trigger.dataset.journeyOrigin = origin;
+      trigger.dataset.versionCaption = listening.label(index.track(next.id));
+      player.open(next.id, trigger);
+      if (player.currentId() !== next.id) {
+        deck = previous;
+        return false;
+      }
+      if (origin === "discovery" && previous && next.id !== previous.id &&
+          engine.connection(previous.id, next.id)?.version)
+        root.AtlasAnalytics?.track("version_compared", {origin});
+      player.minimize(false);
+      return true;
+    };
+    if (root.AtlasNavigation && opened() && previous?.pair.length === 2 && next.pair.length === 2 &&
+        next.pair.some(id => !previous.pair.includes(id))) {
+      const hash = root.AtlasSharing?.fragment(next);
+      if (hash && hash !== location.hash) {
+        root.AtlasNavigation.open(hash, "← Previous pair", startPlayback);
+        return;
+      }
     }
-    if (origin === "discovery" && previous && next.id !== previous.id &&
-        engine.connection(previous.id, next.id)?.version)
-      root.AtlasAnalytics?.track("version_compared", {origin});
-    player.minimize(false);
-    show();
+    if (startPlayback()) show();
   }
   function follow(id) {
+    const navigation = root.AtlasNavigation;
+    const back = !opened() && navigation ? `← Back to ${navigation.title()}` : "";
     pickHistory = null;
     if (!exact(id)) {
-      if (index.track(id)) location.hash = focusLink(id);
+      if (index.track(id)) {
+        if (navigation) navigation.open(focusLink(id), back);
+        else location.hash = focusLink(id);
+      }
       return;
     }
     if (deck?.id !== id || deck.pair.length < 2) deck = start(id);
@@ -145,16 +160,20 @@
       set[set.length - 1] = deck;
       save();
     }
-    if (player.currentId() === id) player.minimize(false);
-    show();
+    const expand = () => { if (player.currentId() === id) player.minimize(false); };
+    if (!opened() && navigation) navigation.open("#discover", back, expand);
+    else {
+      expand();
+      show();
+    }
   }
   function strands(people) {
     const colors = people.length ? people.map(tone) : ["#eee4c9"];
-    return `<svg class="aj-strands" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">${colors.map((color, i) =>
-      `<g data-aj-strand="${esc(people[i]?.id)}">` + repeat(5, j => {
-        const d = (i - (colors.length - 1) / 2) * Math.min(22, 68 / colors.length) + (j - 2) * 3.2;
-        return `<path d="M0 60 C40 ${60+d*2} 74 ${60-d*1.8} 100 60 S153 ${60+d*1.5} 200 60" fill="none" stroke="${color}" stroke-width="1.1" pathLength="1"/>`;
-      }) + "</g>").join("")}</svg>`;
+    const lines = colors.map((color, i) => {
+      const d = (i - (colors.length - 1) / 2) * Math.min(22, 68 / colors.length);
+      return `<g data-aj-strand="${esc(people[i]?.id)}"><path d="M0 60 C40 ${60+d*2} 74 ${60-d*1.8} 100 60 S153 ${60+d*1.5} 200 60" fill="none" stroke="${color}" stroke-width="2" pathLength="1"/></g>`;
+    });
+    return `<svg class="aj-strands" viewBox="0 0 200 120" preserveAspectRatio="none" aria-hidden="true">${lines.join("")}</svg>`;
   }
   function side(t, i, sameTitle, person) {
     const {year, album, artist, label} = info(t);
@@ -193,9 +212,9 @@
         const roles = onA && onB ? "writer on both" : `wrote ${esc(tracks[onA ? 0 : 1].name)} and played on ${esc(tracks[onA ? 1 : 0].name)}`;
         return `<div>${personLink(person)} · ${roles}</div>`;
       }).join("");
-    const back = root.history?.state?.pairFrom;
+    const back = backLink();
     return `<section class="aj-stage" aria-label="Connected records">
-      ${back && index.entity(back)?.type === "recording" ? `<button class="aj-back" data-aj-back type="button">← Back to ${esc(index.track(back).name)}</button>` : ""}
+      ${back}
       <div class="aj-meta" aria-live="polite" aria-atomic="true">
         <div class="aj-kicker">${link?.version ? "One tune" : link ? "Two records" : "One record"}${gap ? " &nbsp; / &nbsp; " + gap + (gap === 1 ? " year apart" : " years apart") : ""}</div>
         <h1 tabindex="-1">${esc(title)}</h1>
@@ -203,6 +222,10 @@
       </div>
       <div class="aj-pair${link ? "" : " aj-solo"}">${link ? strands(shared) : ""}${tracks.map((track,i) => side(track,i,sameTitle,shared.length===1 && shared[0])).join("")}</div>
     </section>`;
+  }
+  function backLink() {
+    const back = root.history?.state?.pairBack;
+    return back ? `<button class="aj-back" data-aj-back type="button">${esc(back)}</button>` : "";
   }
   function option(c, i, from) {
     const t = c.track, {label} = info(t), action = player.listenAction(t.id);
@@ -230,9 +253,10 @@
   }
   function picks() {
     // Opening a suggestion adds it to Recent. Keep this page stable for Back.
-    const id = deck.id, recent = pickHistory ??= [...fresh(), ...deck.pair];
-    const options = engine.journey(id, {recent, offset}).filter(c => !deck.pair.includes(c.track.id));
-    const more = options.length && engine.journey(id, {recent, offset:offset+1}).length;
+    const id = deck.id, recent = pickHistory ??= fresh();
+    const exclude = deck.pair;
+    const options = engine.journey(id, {recent, offset, exclude});
+    const more = options.length && engine.journey(id, {recent, offset:offset+1, exclude}).length;
     return `<section class="aj-picks la-next" data-recs="${esc(id)}" aria-label="Next connections">
       <div class="aj-heading"><h2>Follow the music</h2>
       ${more || offset ? `<button type="button" data-aj-more="${more ? offset+1 : 0}">${more ? "Other picks" : "First picks"} ↻</button>` : ""}</div>
@@ -246,7 +270,7 @@
   }
   function render() {
     if (shared?.unavailable) {
-      return `<section class="aj-stage aj-empty"><div class="aj-meta">
+      return `<section class="aj-stage aj-empty">${backLink()}<div class="aj-meta">
         <h1 tabindex="-1">This connection is unavailable</h1>
         <div class="aj-caption">${shared.remaining.map(id =>
           `<a href="${esc(focusLink(id))}">${esc(index.track(id).name)} →</a>`).join("")}
@@ -255,7 +279,7 @@
     }
     if (!deck) deck = set.slice().reverse().find(entry => exact(entry.id));
     if (!deck) {
-      return `<section class="aj-stage aj-empty"><div class="aj-meta">
+      return `<section class="aj-stage aj-empty">${backLink()}<div class="aj-meta">
         <h1 tabindex="-1">Choose a recording to explore</h1>
         <div class="aj-caption"><a href="#silence">Hear four versions of Silence Is the Question →</a>
         <a href="#band">Explore the band →</a></div>
@@ -275,8 +299,9 @@
         exact(track) ? player.listenAction(track).label : "Explore";
     }
   }
-  function enter() {
+  function enter({restoring = false} = {}) {
     sync();
+    if (restoring) return;
     const frame = query(".aj-matched #music-player:not([data-minimized=true]) #music-player-embed");
     // Keep both records visible where space permits. On a short phone or
     // a long credit line, reveal the provider's own Play button in one tap.
@@ -317,7 +342,7 @@
     const rows = set.map(({id}, i) => {
       const t = index.track(id), action = exact(id) && player.listenAction(id);
       const reason = i && recentReason(t, index.track(set[i-1].id));
-      return `<li><div class="aj-row"><button type="button" data-aj-return="${i}" data-ar-target="${esc(set[i].work || id)}">
+      return `<li><div class="aj-row"><button type="button" data-aj-return="${i}" data-ar-target="${esc(index.songForRecording(id) || id)}">
         ${listening.artwork(t.id, "aj-art")}<span class="aj-copy"><strong>${esc(t.name)}</strong>
         <span>${esc(listening.label(t))}</span></span><span aria-hidden="true">↗</span></button>
         ${action ? `<button type="button" class="la-play" data-aj-play-return="${i}" title="${action.label}" aria-label="${action.description} ${esc(t.name)} · ${esc(listening.label(t))}"><span aria-hidden="true">${action.icon}</span></button>` : ""}</div>
@@ -336,17 +361,22 @@
   }
   function click(event) {
     const pair = event.target.closest("a[data-view-pair]");
-    if (pair && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {
-      pairEntry = {hash:pair.hash, from:pair.closest("[data-recs]").dataset.recs};
-      if (opened() && deck) {
-        const atlasPair = {...deck, recent:pickHistory, offset, hash:location.hash};
-        const atlasOrigin = {route:location.hash,scroll:root.scrollY,expanded:query("#music-player")?.dataset.minimized === "false"};
-        history.replaceState({...history.state, atlasPair, atlasOrigin}, "");
-      }
+    if (pair && root.AtlasNavigation && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {
+      const from = pair.closest("[data-recs]")?.dataset.recs;
+      const title = from && index.track(from)?.name;
+      const label = opened() && deck?.pair.length > 1 ? "← Previous pair" : title ? `← Back to ${title}` : "";
+      event.preventDefault();
+      root.AtlasNavigation.open(pair.hash, label);
       return;
     }
-    if (event.target.closest("a[data-aj-compare]")) {
+    const comparison = event.target.closest("a[data-aj-compare]");
+    if (comparison) {
       query("#set-dialog").close();
+      if (root.AtlasNavigation && opened() && deck?.pair.length === 2 &&
+          !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.button) {
+        event.preventDefault();
+        root.AtlasNavigation.open(comparison.hash, "← Previous pair");
+      }
       return;
     }
     const b = event.target.closest("button");
@@ -364,7 +394,8 @@
       const saved = set[Number(d.ajReturn ?? d.ajPlayReturn)];
       query("#set-dialog").close();
       if (saved && "ajReturn" in d) {
-        location.hash = saved.work ? focusLink(saved.work,{version:saved.id}) : focusLink(saved.id);
+        const song = index.songForRecording(saved.id);
+        location.hash = song ? focusLink(song, {scope:"all", version:saved.id}) : focusLink(saved.id);
         return;
       }
       if (saved) play(saved.pair.length === 2 ? saved : start(saved.id), b, "ticket");
@@ -416,5 +447,5 @@
       });
     }
   }
-  root.AtlasJourney = {init, route, render, selected, browsed, sync, enter, follow, ending, strands};
+  root.AtlasJourney = {init, route, render, selected, browsed, sync, enter, follow, ending, strands, fresh, snapshot};
 })(window);

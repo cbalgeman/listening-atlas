@@ -86,23 +86,24 @@
   ];
   // Release-group identities from docs/core-inventory.md. Years follow the sleeve.
   const studio = [
-    [2001, "e6fc8245-932f-3c34-b002-18719eaeac8d"],
-    [2003, "a3ce07b4-fb8d-3413-ad8d-de15977cc5e2"],
-    [2004, "9980bd05-f20f-3690-abca-0f3fc6182931"],
-    [2005, "9acccd5f-7c39-3769-aa54-c38ddf8cdb83"],
-    [2007, "2855fbba-9d3b-3aea-bec1-186d6f689e11"],
-    [2009, "968e2cb4-c4e8-3867-ac61-985a026732b7"],
-    [2010, "ae5dbeac-2830-4470-8150-d491b83f57d4"],
-    [2012, "64e3d262-0265-4fc8-bf86-7766045b0bbf"],
-    [2014, "d50424c7-4c06-4bc7-b271-5991a6cbed87"],
-    [2014, "c41d997c-0909-4c1a-9269-dc15b518f5d2"],
-    [2015, "82d8a913-f56f-4aec-9447-0bfe86c8b04b"],
-    [2016, "8d7ed6d5-9835-4108-b34f-1a4a12e2c91e"],
-    [2018, "42d530d2-81a6-4f84-a316-17bf725e5ddf"],
-    [2019, "94072d76-78a9-47d5-b768-951a0cef6764"],
-    [2022, "f11f682c-87a3-4cca-81dd-91271a8734da"],
-    [2024, "a8aa1416-ef62-42c6-be11-824ae56cafa9"],
-  ].map(([year, uuid], i) => ({
+    [2001, "e6fc8245-932f-3c34-b002-18719eaeac8d", "The Bad Plus (Motel)"],
+    [2003, "a3ce07b4-fb8d-3413-ad8d-de15977cc5e2", "These Are the Vistas"],
+    [2004, "9980bd05-f20f-3690-abca-0f3fc6182931", "Give"],
+    [2005, "9acccd5f-7c39-3769-aa54-c38ddf8cdb83", "Suspicious Activity?"],
+    [2007, "2855fbba-9d3b-3aea-bec1-186d6f689e11", "Prog"],
+    [2009, "968e2cb4-c4e8-3867-ac61-985a026732b7", "For All I Care"],
+    [2010, "ae5dbeac-2830-4470-8150-d491b83f57d4", "Never Stop"],
+    [2012, "64e3d262-0265-4fc8-bf86-7766045b0bbf", "Made Possible"],
+    [2014, "d50424c7-4c06-4bc7-b271-5991a6cbed87", "The Rite of Spring"],
+    [2014, "c41d997c-0909-4c1a-9269-dc15b518f5d2", "Inevitable Western"],
+    [2015, "82d8a913-f56f-4aec-9447-0bfe86c8b04b", "The Bad Plus Joshua Redman"],
+    [2016, "8d7ed6d5-9835-4108-b34f-1a4a12e2c91e", "It’s Hard"],
+    [2018, "42d530d2-81a6-4f84-a316-17bf725e5ddf", "Never Stop II"],
+    [2019, "94072d76-78a9-47d5-b768-951a0cef6764", "Activate Infinity"],
+    [2022, "f11f682c-87a3-4cca-81dd-91271a8734da", "The Bad Plus"],
+    [2024, "a8aa1416-ef62-42c6-be11-824ae56cafa9", "Complex Emotions"],
+  ].map(([year, uuid, name], i) => ({
+    name,
     year,
     id: "mb:" + uuid,
     era: i < 12 ? 0 : i < 14 ? 1 : 2,
@@ -238,15 +239,15 @@
       </svg>`;
     return cachedArt;
   }
-  function hero() {
+  function hero(ready = false, failed = false) {
     return `<section class="at-hero" aria-labelledby="atlas-title">
       <div class="at-print">${weave()}</div>
       <div class="at-title"><p class="at-kicker">An independent fan guide</p>
       <h1 id="atlas-title">The Bad <em>Plus</em></h1>
-      <p>Start with “Silence Is the Question” or explore the band’s six musicians and their collaborators.</p></div>
+      <p>Original tunes, plus Nirvana, ABBA and Ornette Coleman.</p></div>
       <div class="at-actions">
-        <button type="button" class="at-hear" aria-controls="at-tune">Hear four versions <span aria-hidden="true">↓</span></button>
-        <a class="at-enter" href="#band">Explore the band <span aria-hidden="true">→</span></a>
+        <div class="at-tunes">${heroTunes.map(tune => heroTune(tune, ready, failed)).join("")}</div>
+        <button type="button" class="at-enter" aria-controls="at-studio-title">Studio albums <span aria-hidden="true">↓</span></button>
       </div>
       <div class="at-people"><div class="at-choose"><span>Choose a ring or name</span>
         <a href="#together">Played together <span aria-hidden="true">→</span></a></div>
@@ -254,19 +255,23 @@
       </div>
     </section>`;
   }
-  function studioShelf() {
-    return `<section class="at-studio" aria-labelledby="at-studio-title"><div class="at-section"><h2 id="at-studio-title">Studio albums</h2><span class="at-count" aria-live="polite">16 albums</span></div>
-      <p class="at-byline">The Bad Plus · filter by lineup</p>
+  // The sleeve is available before the larger graph. Its titles and short
+  // links are checked against the release families in check_atlas_catalog.cjs.
+  function releaseLink() {
+    return `<a class="at-more" href="${esc(focusLink(band, { releaseType: "all" }))}">All releases, live recordings and singles →</a>`;
+  }
+  function studioShelf(ready = true, failed = false) {
+    return `<section class="at-studio" aria-labelledby="at-studio-title"><div class="at-section"><h2 id="at-studio-title" tabindex="-1">Studio albums</h2><span class="at-count" aria-live="polite">${studio.length} albums</span></div>
+      <p class="at-byline"><a href="#band">The Bad Plus ↗</a> · filter by lineup</p>
       <div class="at-filter" role="group" aria-label="Filter studio albums by lineup">${["All lineups", "With Iverson", "With Evans", "With Speed & Monder"].map((label, i) => `<button data-era="${i - 1}" aria-pressed="${i === 0}">${label}</button>`).join("")}</div>
-      <ol class="at-list">${studio
-        .map(({ year, id, era }, i) => {
-          const album = entity(id);
-          if (!album) return "";
+      <ol class="at-list">${studio.map((entry, i) => {
+          const { year, id, era } = entry;
+          const album = ready && entity(id);
           const players = lineups[era].map((j) => members[j]);
-          return `<li data-lineup="${era}"><a href="#album-${i + 1}">${root.coverTile?.(id, "ar-studio-art") || ""}<time>${year}</time><span>${esc(album.name)}</span><span class="at-dots" aria-label="${players.map((m) => m.name).join(", ")}">${players.map((m) => `<i style="--voice:${m.color}"></i>`).join("")}</span><b aria-hidden="true">↗</b></a></li>`;
-        })
-        .join("")}</ol>
-      <a class="at-more" href="${esc(focusLink(band, { releaseType: "all" }))}">All releases, live recordings and singles →</a></section>`;
+          const link = failed ? 'aria-disabled="true"' : `href="#album-${i + 1}"`;
+          return `<li data-lineup="${era}"><a ${link}>${root.coverTile?.(id, "ar-studio-art", false, entry) || ""}<time>${year}</time><span>${album ? esc(album.name) : entry.name}</span><span class="at-dots" aria-label="${players.map((m) => m.name).join(", ")}">${players.map((m) => `<i style="--voice:${m.color}"></i>`).join("")}</span>${failed ? "" : '<b aria-hidden="true">↗</b>'}</a></li>`;
+        }).join("")}</ol>
+      ${ready ? releaseLink() : ""}</section>`;
   }
   // Keep these destinations independent of the graph and audio index. The
   // release check verifies each against the recording and performer credits.
@@ -280,6 +285,32 @@
     ["mb:2b6b4740-c9c9-4719-a67b-49d6637b9b60", "The Bad Plus & Joshua Redman", "The Bad Plus Joshua Redman", 2015,
       "https://music.apple.com/us/album/silence-is-the-question/982088556?i=982088568"],
   ];
+  const anthemWork = "work:anthem-for-the-earnest-dave-king";
+  const anthemTrio = "mb:1d012f5e-1034-4472-b1f9-335c95067cc0";
+  const heroTunes = [
+    { title: "Anthem for the Earnest", subtitle: "Dave King’s tune, from trio to quartet",
+      id: anthemTrio, work: anthemWork, next: "mb:665f6b6a-eae6-4272-a4ee-aebf1ff6aab1",
+      href: `#focus=${encodeURIComponent(anthemWork)}&amp;scope=all&amp;version=${encodeURIComponent(anthemTrio)}`,
+      directUrl: "https://music.apple.com/us/album/anthem-for-the-earnest/159382510?i=159382555", service: "Apple Music" },
+    { title: "Silence Is the Question", subtitle: "Reid Anderson’s original, then three more",
+      id: tracks[0][0], href: "#silence", directUrl: tracks[0][4], service: "Bandcamp" },
+  ];
+  const headphones = '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-4a9 9 0 0 1 18 0v4M3 16a3 3 0 0 1 3-3h2v8H6a3 3 0 0 1-3-3zM21 16a3 3 0 0 0-3-3h-2v8h2a3 3 0 0 0 3-3z"/></svg>';
+  function heroTuneControl(tune, ready, failed) {
+    if (failed) return `<a class="at-direct" href="${tune.directUrl}" target="_blank" rel="noopener noreferrer"
+      aria-label="Listen to ${tune.title} on ${tune.service}">${tune.service} <span aria-hidden="true">↗</span></a>`;
+    if (!ready) return "";
+    const action = root.MusicPlayback?.listenAction?.(tune.id);
+    return `<button type="button" class="at-tune-button" data-music-listen="${tune.id}" data-version-listen aria-pressed="false"
+      aria-controls="music-player" aria-label="${action?.description || "Open player for"} ${tune.title}">${headphones}</button>
+      ${tune.next ? `<button type="button" hidden data-version-listen data-music-listen="${tune.next}"></button>` : ""}`;
+  }
+  function heroTune(tune, ready, failed) {
+    return `<div class="at-tune"${tune.work ? ` data-composition-id="${tune.work}"` : ""}>
+      <div class="at-tune-control">${heroTuneControl(tune, ready, failed)}</div>
+      <a class="at-tune-title" href="${tune.href}"><strong>${tune.title}</strong><small>${tune.subtitle}</small></a>
+    </div>`;
+  }
   const firstListen = {
     reid: ["Love Is the Answer", "https://freshsoundrecords1.bandcamp.com/track/love-is-the-answer"],
     dave: ["1972 Bronze Medalist", "https://freshsoundrecords1.bandcamp.com/track/1972-bronze-medalist"],
@@ -294,23 +325,23 @@
     const [song, href] = firstListen[m.key];
     return direct((picks.length === 1 ? "" : m.name + " · ") + song, href);
   }).join("");
-  const readyPicks = "Open these tracks in Apple Music or Bandcamp.";
-  const pickSection = (progress, failed) =>
-    `<section class="at-opening${failed ? " error" : ""}${progress ? "" : " at-kept"}">
-      ${progress || `<div class="at-progress">${readyPicks}</div>`}
-      <h2>One track from each musician</h2>${memberLinks()}</section>`;
   function opening(hash, failed) {
     const id = destination(hash) || new URLSearchParams(hash.slice(1)).get("focus");
     const selected = members.find(m => m.id === id);
-    const title = /^#together(?:\?|$)/.test(hash) ? "Played together" : selected?.name || "The Bad Plus";
-    const status = failed ? "The full catalog couldn’t load." : "Opening the full catalog…";
-    const progress = `<div class="at-progress"><span role="status">${status} You can listen directly.</span>
+    const album = studio.find(a => a.id === id);
+    const title = /^#together(?:\?|$)/.test(hash) ? "Played together" : selected?.name || album?.name || "The Bad Plus";
+    const status = failed ? "The catalog couldn’t load. You can still listen on Apple Music or Bandcamp." : "Opening the full catalog…";
+    const progress = `<div class="at-progress"><span role="status">${status}</span>
       ${failed ? '<button class="button" data-atlas-retry>Try again ↻</button>' : ""}</div>`;
     if (!hash || hash === "#opportunities") {
-      return hero() + `<div class="at-sides" data-opening-home>
-        <section class="at-play" aria-labelledby="at-tune">${featured(false)}</section>
-        ${pickSection(progress, failed)}</div>`;
+      const backup = failed ? `<details class="at-backup"><summary>More direct links · one track per musician</summary>${memberLinks()}</details>` : "";
+      return hero(false, failed) + `<div class="at-sides" data-opening-home>
+        ${studioShelf(false, failed)}
+        <section class="at-play" aria-labelledby="at-tune">${featured(false, failed)}${backup}</section>
+        ${failed ? progress : `<span class="at-loading" role="status">${status}</span>`}</div>`;
     }
+    if (album && !failed) return `<section class="at-opening"><h1>${title}</h1>${progress}</section>`;
+    if (!selected && !failed) return `<section class="at-opening">${progress}</section>`;
     const roster = `<nav class="at-roster" aria-label="Choose a musician">${members.map(m =>
       `<a href="#${m.key}" style="--voice:${m.color}"${selected === m ? ' aria-current="page"' : ""}><i></i>${m.name}</a>`).join("")}</nav>`;
     return `<section class="at-opening${failed ? " error" : ""}">
@@ -357,56 +388,49 @@
     return `<div class="at-paths"><h3>More ways in</h3>
       ${paths.map(([href, title, subtitle]) => `<a class="at-path" href="${esc(href)}"><span><strong>${title}</strong><small>${subtitle}</small></span><b aria-hidden="true">↗</b></a>`).join("")}</div>`;
   }
-  function featured(ready) {
+  function featured(ready, failed = false, graph) {
     return `<div class="at-feature"><p class="at-kicker">One tune &nbsp; / &nbsp; Four recordings</p>
       <h2 id="at-tune" tabindex="-1"><a href="#silence">Silence Is the Question</a></h2>
       <p class="at-byline">Hear Reid Anderson’s original, then follow the tune through three Bad Plus recordings.</p>
       <div class="at-tracks" data-composition-id="${destination("#silence")}">${tracks
         .map(([id, artist, title, date, href]) => {
-          if (!ready) return `<div>${direct(`<strong>${artist}</strong><small>${title} · ${date}</small>`, href)}</div>`;
+          if (!ready && !failed) return `<div><a class="at-pending" href="#focus=${encodeURIComponent(id)}"><strong>${artist}</strong><small>${title} · ${date}</small></a></div>`;
+          if (failed) return `<div>${direct(`<strong>${artist}</strong><small>${title} · ${date}</small>`, href)}</div>`;
+          const song = graph?.songForRecording(id);
+          const trackLink = song ? focusLink(song, {scope:"all", version:id}) : focusLink(id);
           const label = esc(artist + " · " + title);
           const action = root.MusicPlayback?.listenAction?.(id) || {description:"Open player for", label:"Open player", icon:"♫"};
-          return `<div><button type="button" data-music-listen="${id}" data-version-listen aria-pressed="false" data-version-caption="${label} · ${date}" title="${action.label}" aria-label="${action.description} Silence Is the Question by ${esc(artist)} on ${esc(title)}" aria-controls="music-player"><span aria-hidden="true">${action.icon}</span></button><a href="${focusLink(id)}">${root.AtlasListening?.artwork?.(id,"ar-home-art") || ""}<span><strong>${esc(artist)}</strong><small>${esc(title)} · ${date}</small></span></a>${root.AtlasListening?.saveButton({id, name:artist + " · " + title}) || ""}</div>`;
+          return `<div><button type="button" data-music-listen="${id}" data-version-listen aria-pressed="false" data-version-caption="${label} · ${date}" title="${action.label}" aria-label="${action.description} Silence Is the Question by ${esc(artist)} on ${esc(title)}" aria-controls="music-player"><span aria-hidden="true">${action.icon}</span></button><a href="${esc(trackLink)}">${root.AtlasListening?.artwork?.(id,"ar-home-art") || ""}<span><strong>${esc(artist)}</strong><small>${esc(title)} · ${date}</small></span></a>${root.AtlasListening?.saveButton({id, name:artist + " · " + title}) || ""}</div>`;
         })
         .join(
           "",
         )}</div><a class="at-more" href="#silence">Compare the recordings →</a></div>`;
   }
-  function home(keepPicks = false) {
-    return (
-      hero() +
-      '<div class="at-sides">' +
-      `<section class="at-play" aria-labelledby="at-tune">${featured(true)}${morePaths()}</section>` +
-      (keepPicks ? pickSection() : "") +
-      studioShelf() +
-      "</div>"
-    );
+  function home(graph) {
+    return hero(true) + `<div class="at-sides">${studioShelf()}
+      <section class="at-play" aria-labelledby="at-tune">${featured(true, false, graph)}${morePaths()}</section></div>`;
   }
-  // A completed download is not a new navigation. Keep the cover, heading
-  // and visible rows in place, even if a visitor already followed a direct link.
-  function finishOpening(container, keepPicks) {
+  // A completed download is not a new navigation. Preserve the shelf, filter,
+  // heading and scroll position even when a visitor is already reading a row.
+  function finishOpening(container, graph) {
     const sides = container.querySelector("[data-opening-home]");
     if (!sides) return false;
-    const picks = sides.querySelector(".at-opening");
-    const keep = keepPicks || picks.contains(document.activeElement) ||
-      (window.scrollY > 0 && picks.getBoundingClientRect().top < window.innerHeight);
     const rows = [...sides.querySelectorAll(".at-tracks > div")];
     const focused = rows.find(row => row.contains(document.activeElement));
-    const anchor = focused || (picks.contains(document.activeElement) ? document.activeElement :
-      rows.find(row => row.getBoundingClientRect().bottom > 0) || picks);
+    const anchor = focused || [...sides.querySelectorAll(".at-list li, .at-tracks > div")]
+      .find(row => row.getBoundingClientRect().bottom > 0) || sides;
     const top = anchor.getBoundingClientRect().top;
     const template = document.createElement("template");
-    template.innerHTML = featured(true);
+    template.innerHTML = featured(true, false, graph);
     const live = template.content.querySelectorAll(".at-tracks > div");
     rows.forEach((row, i) => row.replaceChildren(...live[i].childNodes));
-    if (keep) {
-      picks.querySelector(".at-progress").textContent = readyPicks;
-      picks.classList.remove("error");
-      picks.classList.add("at-kept");
-    } else picks.remove();
+    container.querySelectorAll(".at-tune-control").forEach((control, i) => {
+      control.innerHTML = heroTuneControl(heroTunes[i], true, false);
+    });
+    sides.querySelector(".at-loading").remove();
     sides.removeAttribute("data-opening-home");
     sides.querySelector(".at-play").insertAdjacentHTML("beforeend", morePaths());
-    sides.insertAdjacentHTML("beforeend", studioShelf());
+    sides.querySelector(".at-studio").insertAdjacentHTML("beforeend", releaseLink());
     focused?.querySelector("[data-version-listen]").focus({preventScroll:true});
     if (window.scrollY > 0 && anchor.isConnected)
       window.scrollBy(0, anchor.getBoundingClientRect().top - top);
@@ -419,7 +443,7 @@
     const list = container.querySelector(".at-studio");
     if (!list || list.dataset.bound) return;
     list.dataset.bound = "true";
-    window.MusicPlayback.syncComposition();
+    window.MusicPlayback?.syncComposition();
     list.addEventListener("click", (e) => {
       const filter = e.target.closest("[data-era]");
       if (!filter) return;
@@ -438,9 +462,11 @@
   function wireHero(area, container) {
     area.dataset.bound = "true";
     area.addEventListener("click", event => {
-      if (!event.target.closest(".at-hear")) return;
-      container.querySelector("#at-tune").focus({preventScroll:true});
-      container.querySelector(".at-feature").scrollIntoView({block:"start"});
+      const action = event.target.closest(".at-enter");
+      if (!action) return;
+      const heading = container.querySelector("#" + action.getAttribute("aria-controls"));
+      heading.focus({preventScroll:true});
+      heading.closest(".at-feature, .at-studio").scrollIntoView({block:"start"});
     });
     function cue(key) {
       if (area.dataset.cue === key) return;

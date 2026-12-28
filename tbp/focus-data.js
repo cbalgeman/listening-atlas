@@ -27,8 +27,19 @@
       r.object === "mb:ddd76ffa-c710-4e77-9ec7-f31761da14b0" &&
       r.subject === "mb:8527ff1e-8452-4836-a252-2cbf42a3803d"
     ));
+    const performerRoles = new Set([
+      "performer",
+      "vocal",
+      "instrument",
+      "conductor",
+      "performing_orchestra",
+      "orchestra",
+    ]);
+    // Reviews are research leads. Putting these rows into the relationship
+    // graph gives a player an instrument, a career entry and a filter match.
+    const reviewRows = new Map();
     const rejectedPairs = new Set(assertions.filter(r => identityRelation(r) && decisions(r).some(s => ["rejected", "disputed", "conflicting"].includes(s))).map(identityKey));
-    const relations = assertions.filter(r => !identityRelation(r) || (
+    const eligible = assertions.filter(r => !identityRelation(r) || (
       !rejectedPairs.has(identityKey(r)) && !decisions(r).some(s => blockedStatuses.has(s))));
     const outgoing = new Map(),
       incoming = new Map();
@@ -36,7 +47,25 @@
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(value);
     };
-    for (const r of relations) {
+    // Narrow the family name only when another performance credit supports it.
+    // The archive retains the exact source wording for provenance and export.
+    const drummers = new Set(eligible.filter(r => performerRoles.has(r.predicate) &&
+      r.detail?.role_basis !== "review" && r.detail?.instrument?.split(", ")
+        .some(i => i === "drums" || i === "drums (drum set)")).map(r => r.subject));
+    const relations = [];
+    for (const credit of eligible) {
+      let r = credit;
+      if (performerRoles.has(r.predicate) && drummers.has(r.subject) &&
+          r.detail?.instrument?.includes("membranophone")) {
+        const instrument = r.detail.instrument.split(", ")
+          .map(i => i === "membranophone" ? "drums" : i).join(", ");
+        r = {...r, detail:{...r.detail, instrument}};
+      }
+      if (performerRoles.has(r.predicate) && r.detail?.role_basis === "review") {
+        add(reviewRows, r.object, r);
+        continue;
+      }
+      relations.push(r);
       add(outgoing, r.subject, r);
       add(incoming, r.object, r);
     }
@@ -50,14 +79,6 @@
     const alpha = (a, b) =>
       (a.name || "").localeCompare(b.name || "") || a.id.localeCompare(b.id);
     const evidence = (rows) => unique(rows.flatMap((r) => r.evidence || []));
-    const performerRoles = new Set([
-      "performer",
-      "vocal",
-      "instrument",
-      "conductor",
-      "performing_orchestra",
-      "orchestra",
-    ]);
     const writerRoles = new Set(["composer", "writer", "lyricist"]);
     const producerRoles = new Set(["producer", "executive_producer"]);
     const artistRoles = new Set([
@@ -195,45 +216,167 @@
       if (r.predicate === "has_track" && get(r.object)?.type === "recording" && allowed(get(r.subject)))
         add(titleSlots, slotKey(familyOf(r.subject), r.object), r);
     }
-    function editionHint(family, id) {
+    // Editorial links can describe a cut, never transfer credits or players.
+    // Require a single documented parent and shared placement. An alternate
+    // performance is labelled but always gets its own place on the timeline.
+    const variants = new Map(), bases = new Map();
+    for (const edge of relations) {
+      if (edge.predicate !== "version_of") continue;
+      const {subject, object} = edge, role = edge.detail?.version_role;
+      if (!["radio_edit","alternate"].includes(role) || !sourced(edge) ||
+          decisions(edge).some(s => blockedStatuses.has(s)) ||
+          out(subject,"version_of").length !== 1 || out(object,"version_of").length ||
+          get(subject)?.type !== "recording" || get(object)?.type !== "recording") continue;
+      const families = new Set(inc(object,"has_track").map(r => familyOf(r.subject)));
+      const shared = inc(subject,"has_track").map(r => familyOf(r.subject)).filter(id => families.has(id));
+      for (const family of shared) {
+        variants.set(family + "/" + subject, {parent:object, role});
+        bases.set(family + "/" + object, role);
+      }
+    }
+    function editionHint(family, id, placement) {
       if (!family) return "";
+      const key = family.id + "/" + id;
+      const role = variants.get(key)?.role;
+      if (role === "radio_edit") return "Radio edit";
+      if (role === "alternate") return "Alternate version";
+      if (bases.get(key) === "radio_edit") return "Album version";
       const slots = titleSlots.get(slotKey(family.id, id)) || [];
-      if (!slots.some(r => r.object !== id)) return "";
-      const slot = slots.find(r => r.object === id);
+      // A recording can move between discs across issues. A position belongs
+      // to that issue only, and document order has no musical significance.
+      const own = slots.filter(r => r.object === id);
+      const slot = placement || own[0];
       if (!slot) return "";
+      if (!placement && own.some(r => r.detail?.disc !== slot.detail?.disc ||
+          r.detail?.position !== slot.detail?.position ||
+          String(get(r.subject)?.attributes?.media_formats) !==
+          String(get(slot.subject)?.attributes?.media_formats))) {
+        return bases.has(key) ? "Album version" : "";
+      }
+      const {disc, position} = slot.detail || {};
+      if (bases.get(key) === "alternate") return position ? "Track " + position : "Album version";
+      if (!slots.some(r => r.object !== id)) return "";
       const edition = get(slot.subject);
       const attrs = edition.attributes || {};
       const format = (attrs.media_formats || []).join(" / ").replace("Digital Media", "Digital");
-      const {disc, position} = slot.detail || {};
-      const multi = slots.some(r => r.detail?.disc > 1);
+      const multi = out(slot.subject,"has_track").some(r => r.detail?.disc > 1);
       const medium = format || (edition.date ? edition.date.slice(0, 4) + " edition" : "Album listing");
-      return [medium, multi && disc && "Disc " + disc, position && "Track " + position].filter(Boolean).join(" · ");
+      const same = slots.some(r => r.object !== id && r.detail?.position === position &&
+        (r.detail?.disc || 1) === (disc || 1) &&
+        String(get(r.subject)?.attributes?.media_formats) === String(attrs.media_formats));
+      const region = same && (placement || own.every(r => get(r.subject)?.attributes?.country === attrs.country));
+      return [medium, region && attrs.country, multi && disc && "Disc " + disc, position && "Track " + position].filter(Boolean).join(" · ");
     }
-    // Presentation only. Retain every exact link and never pool credits.
-    // One row per title in the same numbered slot on different issues. Moving a
-    // song to another disc or repeating it in a live set keeps it separate.
-    function groupListings(results) {
-      const rows = new Map();
-      for (const item of results) {
-        let key = item.id;
-        if (item.type === "recording") {
-          const t = track(item.id);
-          const family = t?.representativeAlbum;
-          if (family && t.editionHint) {
-            const slots = titleSlots.get(slotKey(family.id, item.id));
-            const own = slots.filter(r => r.object === item.id);
-            const {disc = 1, position} = own[0]?.detail || {};
-            if (position && own.every(r => (r.detail?.disc || 1) === disc && r.detail?.position === position)) {
-              const peers = slots.filter(r => (r.detail?.disc || 1) === disc && r.detail?.position === position);
-              if (unique(peers.map(r => r.subject)).length === peers.length)
-                key = JSON.stringify([family.id, titleKey(item.name), disc, position]);
-            }
-          }
-        }
-        add(rows, key, item);
+    function variantLabel(item) {
+      const t = track(item.id);
+      if (!t?.editionHint) return "";
+      if (!["Radio edit","Album version","Alternate version"].includes(t.editionHint)) return t.editionHint;
+      const ms = t.lengthMs, sec = ms && Math.round(ms / 1000);
+      return t.editionHint + (sec ? " · " + Math.floor(sec/60) + ":" + String(sec%60).padStart(2,"0") : "");
+    }
+    // Presentation only. Keep exact links and group only stable numbered slots
+    // across different issues, never two slots within an issue.
+    function versionKey(id) {
+      const t = track(id), family = t?.representativeAlbum;
+      if (!family) return id;
+      const variant = variants.get(family.id + "/" + id);
+      if (variant?.role === "radio_edit" && track(variant.parent)?.representativeAlbum?.id === family.id)
+        return versionKey(variant.parent);
+      if (variant || bases.get(family.id + "/" + id) === "alternate") return id;
+      const slots = titleSlots.get(slotKey(family.id, id)) || [];
+      if (!slots.some(r => r.object !== id)) return id;
+      const own = slots.filter(r => r.object === id);
+      const {disc = 1, position} = own[0]?.detail || {};
+      if (position && own.every(r => (r.detail?.disc || 1) === disc && r.detail?.position === position)) {
+        const peers = slots.filter(r => (r.detail?.disc || 1) === disc && r.detail?.position === position);
+        if (unique(peers.map(r => r.subject)).length === peers.length)
+          return JSON.stringify([family.id, titleKey(t.name), disc, position]);
       }
-      return [...rows.values()];
+      return id;
     }
+    function versionGroups(results) {
+      const rows = new Map();
+      for (const item of results)
+        add(rows, get(item.id)?.type === "recording" ? versionKey(item.id) : item.id, item);
+      // Rank only the supplied subset. Filtering out a parent must never
+      // reinsert it. Preserve source order for equally supported listings.
+      const rank = item => {
+        const t = track(item.id);
+        return t.editionHint === "Radio edit" ? -1 : t.editionHint === "Album version" ? 3 :
+          t.performers.some(p => p.type === "person") ? 2 : t.releases.length ? 1 : 0;
+      };
+      return [...rows.values()].map(group => group.length < 2 ? group : group.sort((a,b) => rank(b)-rank(a)));
+    }
+    // Use the configured subjects rather than inferring a lineup from a
+    // title, release roster or another track in the same box set.
+    const atlas = root.ListeningAtlas;
+    const bandId = atlas?.band || [...subjectIds].find(key => get(key)?.type === "ensemble");
+    const memberIds = new Set(atlas?.members?.map(m => m.id) ||
+      [...subjectIds].filter(key => get(key)?.type === "person"));
+    const unofficial = release => release?.attributes?.status === "Bootleg";
+    function recordingContext(value) {
+      const t = value?.works ? value : track(value?.id || value);
+      const works = t?.workMatches || (t?.workMatch ? [t.workMatch] : t?.works || []);
+      const members = (t?.performers || []).filter(p => memberIds.has(p.id) &&
+        p.credits.some(c => c.object === t.id && documentedPerformance(c)));
+      const band = Boolean(bandId && t?.bands?.some(b => b.id === bandId));
+      const original = works.some(w => w.originalArtist && w.matchStatus === "documented");
+      const reference = works.some(w => w.referencePerformance && w.matchStatus === "documented");
+      const bootleg = Boolean(t?.releases?.length && t.releases.every(unofficial));
+      return {band, members, original, reference, bootleg};
+    }
+    // Keep each exact edition reachable and every filter intact. An official
+    // cut wins within a group. Stable order within a tier preserves chronology.
+    const priority = c => c.bootleg ? 3 : c.band || c.members.length ? 0 :
+      c.original || c.reference ? 1 : 2;
+    function discoveryGroups(versions) {
+      const connected = [], original = [], other = [];
+      const ranks = new Map(versions.map(t => [t.id, priority(recordingContext(t))]));
+      for (const group of versionGroups(versions)) {
+        group.sort((a,b) => Number(ranks.get(a.id) === 3) - Number(ranks.get(b.id) === 3));
+        const tier = Math.min(...group.map(t => ranks.get(t.id)));
+        (tier === 0 ? connected : tier === 1 ? original : other).push(group);
+      }
+      other.sort(([a],[b]) => ranks.get(a.id) - ranks.get(b.id));
+      return {connected, original, other};
+    }
+    // Other artists' standalone works still have a first-class listening
+    // path, even if no band performance or reference exists in this view.
+    function discoverySections(versions) {
+      const {connected, original, other} = discoveryGroups(versions);
+      if (connected.length || original.length)
+        return {main: [...connected,...original], more:other};
+      return {main:other.filter(([t]) => !recordingContext(t).bootleg),
+        more:other.filter(([t]) => recordingContext(t).bootleg)};
+    }
+    function extraLabel(groups) {
+      return groups.length && groups.every(group => group.every(t => recordingContext(t).bootleg))
+        ? "Bootleg recordings" : "Other interpretations";
+    }
+    // One count per primary button. Edition and archive disclosures are
+    // separate dimensions, even when a filter leaves only unofficial issues.
+    function versionSummary(versions) {
+      const sections = discoverySections(versions);
+      const main = sections.main.length ? sections.main : sections.more;
+      const more = sections.main.length ? sections.more : [];
+      const n = main.length, m = more.length;
+      const plural = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+      const extra = main.flatMap(g => g.slice(1));
+      const edits = extra.filter(t => t.editionHint === "Radio edit").length;
+      const editions = extra.length - edits;
+      const label = extraLabel(more);
+      const detail = [
+        edits && plural(edits,"radio edit"),
+        editions && (n === 1 && !edits ? plural(editions+1,"edition") : plural(editions,"other edition")),
+        m && plural(m,label === "Bootleg recordings" ? "bootleg" : "other interpretation")
+      ].filter(Boolean).join(" · ");
+      const first = plural(n,"recording");
+      const description = first + (detail ? (edits ? " + " : " · ") + detail : "");
+      const link = !n ? "" : !detail && n > 1 ? `All versions · ${n}` :
+        [plural(n,"version"),detail].filter(Boolean).join(" · ");
+      return {main, more, label, detail, description, link};
+    }
+    const groupListings = versionGroups;
     const releaseTypes = [
       { value: "album", label: "Albums" },
       { value: "live_album", label: "Live albums" },
@@ -292,8 +435,6 @@
           /^various artists$/i.test(r.detail?.credited_as || "")
         );
       });
-      if (secondary.includes("compilation") || various) return "compilation";
-      if (primary.includes("broadcast")) return "broadcast";
       const editions =
         e.type === "release"
           ? [e]
@@ -303,6 +444,9 @@
         editions.every((r) => r.attributes?.status === "Bootleg")
       )
         return "bootleg";
+      // Unofficial status applies even to a compilation or a boxed set.
+      if (secondary.includes("compilation") || various) return "compilation";
+      if (primary.includes("broadcast")) return "broadcast";
       if (primary.length !== 1) return "unknown";
       if (primary[0] === "single") return "single";
       if (primary[0] === "ep") return "ep";
@@ -474,7 +618,8 @@
         if (release.isArtistAlbum) return own ? 0 : 3;
         if (["ep", "single"].includes(release.releaseType)) return own ? 1 : 4;
         if (release.releaseType === "compilation") return own ? 2 : 7;
-        return ["playlist", "bootleg", "broadcast"].includes(release.releaseType) ? 8 : 6;
+        return release.releaseType === "bootleg" ? 9 :
+          ["playlist", "broadcast"].includes(release.releaseType) ? 8 : 6;
       };
       albums.sort((a, b) => releaseRank(a) - releaseRank(b) ||
         (a.date || "9999").localeCompare(b.date || "9999") || alpha(a, b));
@@ -541,6 +686,7 @@
       const sessions = unique(sessionSources.flatMap(r => [r.attributes.album_session, r.attributes.recording_date]))
         .filter(s => /^\d{4}(-\d\d){0,2}(\/\d{4}(-\d\d){0,2})?$/.test(s));
       const albumSession = !sessionDates.length && sessions.length === 1 ? sessions[0] : null;
+      const edition = editionHint(representativeAlbum, id);
       const result = {
         ...e,
         entity: e,
@@ -550,7 +696,10 @@
         works,
         albums,
         representativeAlbum,
-        editionHint: editionHint(representativeAlbum, id),
+        editionHint: edition,
+        // Retain edits and alternate takes in listening views. Reserve
+        // physical details for the actual edition comparison.
+        listeningHint: ["Radio edit","Album version","Alternate version"].includes(edition) ? edition : "",
         lengthMs,
         representativeAlbumEvidence,
         representativeAlbumBasis: representativeAlbum
@@ -611,6 +760,7 @@
           return (
             t && {
               ...t,
+              editionHint: editionHint(get(familyOf(id)),t.id,r),
               disc: r.detail?.disc ?? null,
               position: r.detail?.position ?? null,
               lengthMs: r.detail?.length_ms ?? null,
@@ -630,18 +780,70 @@
     // Album-level credits are useful context, never a shared-track assertion.
     // Use the displayed release, including edition-specific credits only when
     // that edition contains the recording.
-    function albumPersonnel(t, preferred) {
+    function albumPlayerRows(t, preferred) {
       if (!t || t.personnelComplete) return [];
-      const release = preferred || album(releaseForRecording(t)?.id);
+      const release = preferred?.releasePerformers ? preferred
+        : album((typeof preferred === "string" ? preferred : preferred?.id) || releaseForRecording(t)?.id);
       if (!release || ["playlist","compilation","broadcast","bootleg"].includes(release.releaseType)) return [];
       const family = familyOf(release.id);
       const placements = new Set(t.releases.filter(r => familyOf(r.id) === family).map(r => r.id));
       if (!placements.size || (release.selectedEditionId && !placements.has(release.selectedEditionId))) return [];
-      const known = new Set(t.performers.map(p => p.id));
-      return groupedCredits(release.releasePerformers
-        .filter(p => p.type === "person" && !known.has(p.id))
+      return release.releasePerformers
+        .filter(p => p.type === "person")
         .flatMap(p => p.credits.filter(c => !c.detail?.disc &&
-          (c.object === family || (c.object === release.representativeEditionId && placements.has(c.object))))));
+          (c.object === family || (c.object === release.representativeEditionId && placements.has(c.object)))));
+    }
+    function albumPersonnel(t, preferred) {
+      const known = new Set(t?.performers?.map(p => p.id));
+      return groupedCredits(albumPlayerRows(t, preferred).filter(c => !known.has(c.subject)));
+    }
+    // Listener-only projection. Neither reviews nor instrument clues create
+    // performer edges, collaborations, or instruments on a confirmed credit.
+    function performanceTiers(t, preferred) {
+      const result = { confirmed: [], likely: [], album: [] };
+      if (!t || get(t.id)?.type !== "recording") return result;
+      const direct = inc(t.id).filter(c => performed(c) && get(c.subject)?.type === "person");
+      const supported = documentedPerformance;
+      const players = rows => groupedCredits(rows).map(p => ({ ...p, instruments: performanceParts(p.credits) }));
+      const confirmed = direct.filter(supported);
+      result.confirmed = players(confirmed);
+      const roster = players(albumPlayerRows(t, preferred).filter(supported));
+      const notes = archive.trackInstrumentNotes?.[t.id] || [];
+      for (const person of roster) {
+        if (result.confirmed.some(p => p.id === person.id)) continue;
+        const reviews = (reviewRows.get(t.id) || []).filter(c => c.subject === person.id &&
+          c.evidence?.some(id => sourceEvidence.get(id)?.status === "review_reported") &&
+          !decisions(c).some(s => blockedStatuses.has(s) || s === "probable" || s === "inferred"));
+        const parts = performanceParts(reviews).filter(i => person.instruments.includes(i));
+        if (parts.length) {
+          result.likely.push({ ...person, instruments: parts, evidence: unique([...person.evidence, ...evidence(reviews)]),
+            reason: "A review names this player on the track, and the album credits match." });
+          continue;
+        }
+        // A passage can suggest a player only for the cited recording and
+        // edition, while the album still has just one player for that part.
+        const note = notes.find(n => n.person === person.id &&
+          person.credits.some(c => c.object === n.release && performanceParts([c]).includes(n.instrument)) &&
+          !roster.some(other => other.id !== person.id && other.instruments.includes(n.instrument)));
+        const refs = note && evidence(confirmed).filter(id => sourceEvidence.get(id)?.url === note.url);
+        if (refs?.length) {
+          result.likely.push({ ...person, instruments: [note.instrument], reason: note.reason,
+            evidence: unique([...person.evidence, ...refs]) });
+        } else result.album.push(person);
+      }
+      // A track byline names artists, not instruments. Display it only for
+      // the exact edition and roster checked against the source.
+      const billing = archive.trackBillingNotes?.[t.id];
+      if (billing) {
+        const selected = typeof preferred === "string" ? preferred : preferred?.selectedEditionId || preferred?.id;
+        const people = new Set([...result.confirmed, ...result.likely, ...result.album].map(p => p.id));
+        if ((!selected || selected === billing.release) && t.releases.some(r => r.id === billing.release) &&
+            billing.people.length === people.size && billing.people.every(id => people.has(id) &&
+              roster.some(p => p.id === id && p.credits.some(c => c.object === billing.release)))) {
+          result.billing = billing;
+        }
+      }
+      return result;
     }
     function album(id) {
       const requestedId = id;
@@ -807,6 +1009,26 @@
         candidate.detail?.position != null && candidate.detail.position === known.detail?.position &&
         (candidate.detail.disc || 1) === (known.detail.disc || 1) &&
         candidate.detail.length_ms > 0 && candidate.detail.length_ms === known.detail?.length_ms)));
+    }
+    // Only a single linked composition with this exact take can open a
+    // recording in the picker. Never use a title match to choose a work.
+    const songRoutes = new Map();
+    function songForRecording(id) {
+      if (songRoutes.has(id)) return songRoutes.get(id);
+      const t = track(id);
+      const work = t?.works.length === 1 && t.works[0];
+      const route = work && song(work.id)?.interpretations.some(item => item.id === id)
+        ? work.id : null;
+      if (t) songRoutes.set(id,route);
+      return route;
+    }
+    const displayKey = name => name.normalize("NFKC").toLowerCase()
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+    function songTitle(id, version) {
+      const title = get(id)?.name || "";
+      const t = version && track(version);
+      return t && recordingContext(t).band && displayKey(t.name) !== displayKey(title) &&
+        song(id)?.interpretations.some(item => item.id === version) ? t.name : title;
     }
     function song(id, options = {}) {
       const e = get(id);
@@ -986,7 +1208,29 @@
     // Intersect the exact recording IDs before grouping releases. Two
     // musicians on different tracks (or different editions) are not a match.
     const performed = r => performerRoles.has(r.predicate);
-    const documentedPerformance = r => performed(r) && sourced(r);
+    // Shared credits and listener-facing observations require a direct source.
+    // A candidate with an evidence URL still isn't a verified identity.
+    const documented = r => sourced(r) && !decisions(r).some(s =>
+      blockedStatuses.has(s) || s === "probable" || s === "inferred");
+    const documentedPerformance = r => performed(r) && r.detail?.role_basis !== "review" && documented(r);
+    function documentedAlbumArtist(release, person) {
+      const family = familyOf(release.id);
+      const issue = release.selectedEditionId || release.representativeEditionId;
+      return [family, issue].some(target => target && inc(target, "primary_artist")
+        .some(c => c.subject === person && documented(c) && c.detail?.role_basis !== "review"));
+    }
+    // Describe only the surviving credit rows. A person's aggregate instrument
+    // list may also contain a tentative credit or a different edition.
+    function performanceParts(credits) {
+      return unique(credits.flatMap(c => {
+        const parts = (c.detail?.instrument || "").split(", ")
+          .filter(i => i && !["additional", "guest", "solo", "other instruments"].includes(i))
+          .map(i => i === "membranophone" ? "percussion" :
+            i === "drums (drum set)" || i === "drum set" ? "drums" : i);
+        if (parts.length) return parts;
+        return c.predicate === "conductor" ? ["conductor"] : c.predicate === "vocal" ? ["vocals"] : [];
+      }));
+    }
     // In a catalog with provenance, a review alone can inform the track
     // notes but cannot establish a collaboration. Legacy graphs without
     // an evidence table can only supply their original raw performer edges.
@@ -1321,6 +1565,22 @@
     const fold = text => String(text || "").normalize("NFKD").toLowerCase()
       .replace(/\p{M}/gu, "").replace(/['’‘]/g, "")
       .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    // A composer's writing date cannot be inferred from a recording.
+    // Include only explicitly identified originals and references in the
+    // work's date search, keeping the year attached to its recorded source.
+    const sourceTracks = new Map();
+    function datedSource(id) {
+      if (!sourceTracks.has(id)) {
+        const tracks = [...compositionGroup([id]).keys()].flatMap(work => inc(work,"performance_of")
+          .filter(r => ["original_artist","reference_performance"].includes(r.detail?.version_role)
+            && sourced(r) && relationMatchStatus(r) === "documented")
+          .map(r => ({track:track(r.subject),original:r.detail.version_role === "original_artist"})))
+          .filter(t => t.track?.date)
+          .sort((a,b) => Number(b.original)-Number(a.original) || dateOrder(a.track,b.track));
+        sourceTracks.set(id,tracks[0] || null);
+      }
+      return sourceTracks.get(id);
+    }
     const lookup = new Map();
     function searchFields(e) {
       if (lookup.has(e.id)) return lookup.get(e.id);
@@ -1346,7 +1606,8 @@
       // The year filter and free-text search share a date set. A recording
       // inherits only its own placements, never the dates of sibling editions.
       const recording = e.type === "recording" ? track(e.id) : null;
-      const dates = recording ? [
+      const source = e.type === "composition" && datedSource(e.id)?.track;
+      const dates = source ? [e.date,source.date,source.releaseDate] : recording ? [
           recording.date, ...recording.sessionDates, recording.dateEnd,
           ...recording.releases.filter(official).map(r => r.date),
           !recording.releases.some(r => r.date) ? recording.releaseDate : null,
@@ -1360,16 +1621,40 @@
       lookup.set(e.id, fields);
       return fields;
     }
+    // Keep catalog search exhaustive. The quick finder uses the same ranks,
+    // with archive-only issues left to an explicit catalog lookup.
+    const searchRanks = new Map();
+    function searchPriority(e) {
+      if (searchRanks.has(e.id)) return searchRanks.get(e.id);
+      let value = {person: 6, ensemble: 6, composition: 5, release_group: 4, release: 4}[e.type] || 0;
+      if (e.type === "recording") {
+        const c = recordingContext(e.id);
+        value = 3 - priority(c) + Number(searchFields(e).documented) / 4;
+      } else if (e.type === "composition" && !inc(e.id, "performance_of").length &&
+        ![...compositionGroup([e.id]).keys()].some(key => inc(key,"performance_of").length)) value = -1;
+      searchRanks.set(e.id, value);
+      return value;
+    }
+    function searchMatchRank(e, q, words) {
+      const {title, aliases} = searchFields(e);
+      const priority = searchPriority(e);
+      if (title === q) return 50 + priority;
+      if (aliases.includes(q)) return 40 + priority;
+      if (e.type === "composition" && priority < 0) return priority;
+      return (title.startsWith(q) ? 30 : title.includes(q) ? 20 :
+        words.some(w => title.includes(w)) ? 10 : 0) + priority;
+    }
+    function searchRanker(query) {
+      const q = fold(query), words = q.split(" ");
+      return (a,b) => searchMatchRank(b,q,words) - searchMatchRank(a,q,words);
+    }
     function search(query = "", options = {}) {
       const q = fold(query);
+      // A symbol-only title (e.g. ★) would otherwise match the entire catalog.
+      const literal = !q && String(query || "").trim();
       const words = q.split(" ");
       const seenCompositions = new Set();
-      const exactRank = e => {
-        const {title, aliases, documented} = searchFields(e);
-        const priority = { person: 4, ensemble: 4, composition: 3, release_group: 2, release: 2 }[e.type] || Number(documented);
-        return (title === q ? 50 : aliases.includes(q) ? 40 : title.startsWith(q) ? 30 :
-          title.includes(q) ? 20 : words.some(w => title.includes(w)) ? 10 : 0) + priority;
-      };
+      const byMatch = searchRanker(query);
       const types = options.types || [
         "person",
         "ensemble",
@@ -1385,11 +1670,11 @@
             allowed(e) &&
             types.includes(e.type) &&
             !(e.type === "release" && familyOf(e.id) !== e.id) &&
-            (!q || words.every(w => searchFields(e).text.includes(w))),
+            (literal ? e.name.includes(literal) : !q || words.every(w => searchFields(e).text.includes(w))),
         )
         .sort(
           (a, b) =>
-            (q && exactRank(b) - exactRank(a)) || alpha(a, b),
+            (q && byMatch(a,b)) || alpha(a, b),
         ).filter(e => {
           if (e.type !== "composition") return true;
           const key = [...compositionGroup([e.id]).keys()].sort().join("|");
@@ -1418,13 +1703,21 @@
       releaseForRecording,
       track,
       song,
+      songForRecording,
+      songTitle,
       compositionIds: id => [...compositionGroup([id]).keys()].sort(),
       pair,
+      documented,
+      documentedPerformance,
+      documentedAlbumArtist,
+      performanceParts,
       playedTogether,
       groupSharedReleases,
-      groupListings,
+      groupListings, versionGroups, versionKey, variantLabel,
+      recordingContext, discoveryGroups, discoverySections, versionSummary, extraLabel, datedSource, searchRanker,
       familyOf,
       albumPersonnel,
+      performanceTiers,
       billing,
       billedArtists,
       memberCredit: (person, band) => {

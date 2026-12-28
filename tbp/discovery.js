@@ -32,13 +32,14 @@
       if (!track) return null;
       const album = track.representativeAlbum;
       const source = resolver(id);
+      const context = index.recordingContext(track);
       const row = {
-        track, album, key: title(track.name),
+        track, album, key: title(track.name), listing:index.versionKey?.(id) || id,
         audio: audioKey(source),
-        exact: album && index.isDiscoverable(album) && !excluded.has(album.releaseType)
+        exact: album && !context.bootleg && index.isDiscoverable(album) && !excluded.has(album.releaseType)
           && playable(source),
-        band: track.bands.some(b => b.id === atlas.band),
-        players: track.performers.filter(p => members.has(p.id)).map(p => p.id),
+        band: context.band,
+        players: context.members.map(p => p.id),
         composers: track.writers.filter(p => members.has(p.id) && p.roles.includes("composer")).map(p => p.id),
       };
       profiles.set(id, row);
@@ -137,15 +138,25 @@
       return { row, reason, label, member: person, priority,
         tie: hash([id, row.track.id, person, reason].join("|")) };
     }
+    function versionPriority(start, row, match) {
+      // From a band performance, keep the source comparison prominent.
+      // From elsewhere, lead back through the band or a member's project.
+      if (!start.band && (row.band || row.players.length)) return 0;
+      if (match.originalArtist) return start.band ? 0 : 1;
+      if (match.referencePerformance || row.band || row.players.length) return start.band ? 1 : 2;
+      // An incidental version should never displace a credited path, even
+      // when that path repeats a reason, a recent album and a musician.
+      return 170;
+    }
 
     function suggest(id, { recent = [], member, offset = 0, comparing = false } = {}) {
       const start = profile(id);
       if (!start) return [];
-      const heard = new Set([id, ...recent]);
+      const heard = new Set([id, ...recent].map(key => index.versionKey?.(key) || key));
       const recentRows = recent.map(profile).filter(Boolean);
       const albums = new Set(recentRows.map(row => row.album?.id));
       const audio = new Set([start, ...recentRows].map(row => row.audio).filter(Boolean));
-      const available = row => row?.exact && !heard.has(row.track.id)
+      const available = row => row?.exact && !heard.has(row.listing)
         && row.album.id !== start.album?.id && !audio.has(row.audio);
       const candidates = [];
       function add(row, reason, label, person, priority) {
@@ -156,7 +167,7 @@
       for (const [key, match] of versions(start)) {
         const row = profile(key);
         if (available(row)) add(row, "version", versionLabel(start, row, match),
-          undefined, !start.band && row.band ? 0 : match.originalArtist ? 1 : 2);
+          undefined, versionPriority(start, row, match));
       }
 
       const fallback = !start.players.length;
@@ -197,20 +208,26 @@
       for (let page = 0; ; page++) {
         const picks = [], reasons = new Set(), people = new Set(), releases = new Set(), titles = new Set();
         while (picks.length < 3) {
-          let best, score = Infinity;
+          let best, oldest = Infinity, score = Infinity;
           for (const c of candidates) {
             const row = c.row;
-            if (used.has(row.track.id) || played.has(row.audio) || row.audioKeys?.some(k => played.has(k)) || releases.has(row.album.id)
+            if (used.has(row.listing) || played.has(row.audio) || row.audioKeys?.some(k => played.has(k)) || releases.has(row.album.id)
               || (c.reason !== "version" && titles.has(row.key))) continue;
+            const heardAt = c.heardAt ?? 0;
+            if (heardAt > oldest) continue;
             const rank = (!start.band && !picks.length && row.band ? -200 : 0)
               + (reasons.has(c.reason) ? 100 : 0) + (albums.has(row.album.id) ? 40 : 0)
               + (people.has(c.member) ? 10 : 0) - (member && member === c.member ? 8 : 0)
               + c.priority + c.tie / 4294967296;
-            if (rank < score) { best = c; score = rank; }
+            if (heardAt < oldest || rank < score) {
+              best = c;
+              oldest = heardAt;
+              score = rank;
+            }
           }
           if (!best) break;
           const { row, reason, label, member: person } = best;
-          used.add(row.track.id);
+          used.add(row.listing);
           if (row.audio) played.add(row.audio);
           for (const key of row.audioKeys || []) played.add(key);
           releases.add(row.album.id);
@@ -238,7 +255,7 @@
       function people(credits, writing) {
         return credits.filter(p => {
           if (p.type !== "person") return false;
-          if (!writing) return p.credits.some(c => c.object === t.id && supported(c));
+          if (!writing) return p.credits.some(c => c.object === t.id && index.documentedPerformance(c));
           const verified = p.credits.filter(c => targets.has(c.object) && supported(c));
           if (verified.some(c => c.predicate === "composer")) row.compositionCredits.add(p.id);
           return row.compositionCredits.has(p.id) || verified.some(c => c.predicate === "writer");
@@ -327,27 +344,28 @@
     }
 
     function history(recent) {
-      const rows = recent.map(id => describe(profile(id))).filter(Boolean);
-      const audio = new Set(rows.flatMap(row => row.audioKeys));
-      const heard = new Set(rows);
+      const albums = new Set(), audio = new Map(), listings = new Map();
+      // Recent is oldest first. Later occurrences replace the earlier ones,
+      // including when two editions point to the same provider recording.
+      recent.forEach((id, i) => {
+        const row = describe(profile(id));
+        if (!row) return;
+        albums.add(row.album?.id);
+        listings.set(row.listing, i + 1);
+        for (const key of row.audioKeys) audio.set(key, i + 1);
+      });
       return {
-        albums: new Set(rows.map(row => row.album?.id)),
-        fresh: row => !heard.has(row) && !row.audioKeys.some(key => audio.has(key)),
+        albums,
+        heardAt: row => Math.max(listings.get(row.listing) || 0,
+          ...row.audioKeys.map(key => audio.get(key) || 0)),
       };
     }
     // Name one documented role per recording. A person's merged instrument
     // list may also include tentative credits, or qualifiers such as "guest".
     function roles(track, person) {
       const player = track.performers.find(p => p.id === person);
-      return (player?.credits || []).flatMap(c => {
-        if (c.object !== track.id || !supported(c) || c.detail?.role_basis === "review") return [];
-        const instruments = (c.detail?.instrument || "").split(", ")
-          .filter(i => i && !["additional", "guest", "solo", "other instruments"].includes(i))
-          .map(i => i === "membranophone" ? "percussion" :
-            i === "drums (drum set)" || i === "drum set" ? "drums" : i);
-        if (instruments.length) return instruments;
-        return c.predicate === "conductor" ? ["conductor"] : c.predicate === "vocal" ? ["vocals"] : [];
-      });
+      return index.performanceParts((player?.credits || []).filter(c =>
+        c.object === track.id && supported(c) && c.detail?.role_basis !== "review"));
     }
     function credit(row, person) {
       const playing = row.performers.includes(person);
@@ -364,6 +382,13 @@
       const row = describe(profile(id));
       if (!row) return [];
       return row.people.map(person => credit(row, person));
+    }
+    // Ranking has one lead per suggestion. The two track rosters can share
+    // several players, regardless of which musician led us to the track.
+    function sharedPerformers(fromId, toId) {
+      const a = describe(profile(fromId)), b = describe(profile(toId));
+      if (!a || !b || fromId === toId) return [];
+      return a.performers.filter(id => b.performers.includes(id)).map(id => credit(b,id));
     }
     function explain(start, { track, reason, member, label }) {
       if (reason === "version") {
@@ -391,18 +416,19 @@
       const full = name + "wrote " + title + " · " + playing;
       return wrote && full.length <= 80 ? full : name + playing;
     }
-    function journey(id, { recent = [], member, offset = 0, comparing = false } = {}) {
+    function journey(id, { recent = [], member, offset = 0, comparing = false, exclude = [] } = {}) {
       const start = describe(profile(id));
       if (!start) return [];
       buildCatalog();
-      const { albums, fresh } = history(recent);
+      const { albums, heardAt } = history(recent);
+      const blocked = exclude.length ? history(exclude).heardAt : null;
       const candidates = [];
       for (const row of neighbors(start)) {
-        if (!row.connected || !fresh(row)) continue;
+        if (!row.connected || row.listing === start.listing || blocked?.(row)) continue;
         const match = versions(start).get(row.track.id);
         if (match) {
           candidates.push(candidate(id, row, "version", versionLabel(start, row, match),
-            undefined, match.originalArtist ? 0 : 1));
+            undefined, versionPriority(start, row, match)));
           continue;
         }
         for (const person of start.people) {
@@ -424,18 +450,16 @@
           }
         }
       }
-      if (!candidates.length && recent.length && !offset)
-        return journey(id, { member, comparing }).slice(0, 1);
       // On a comparison screen versions are already in view. Keep a return
       // to the tune available when that is the recording's only connection.
       const options = comparing && candidates.some(c => c.reason !== "version")
         ? candidates.filter(c => c.reason !== "version") : candidates;
-      return choose(start, options, albums, member, offset)
+      return choose(start, options.map(c => ({ ...c, heardAt:heardAt(c.row) })), albums, member, offset)
         .map(c => ({ ...c, explanation: explain(start, c),
           ...(c.member ? {destinationCredit:credit(describe(profile(c.track.id)), c.member)} : {}) }));
     }
 
-    return { suggest, starters, connection, journey, recordingCredits };
+    return { suggest, starters, connection, journey, recordingCredits, sharedPerformers };
   }
 
   root.AtlasDiscovery = { create };

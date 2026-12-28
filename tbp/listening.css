@@ -21,6 +21,8 @@ button.la-play[aria-pressed=true] span { outline:1px solid #436755; outline-offs
 #saved-title { margin:0 }
 #saved-description { font-size:14px; margin:10px 0 16px }
 #saved-list .la-choice { padding:10px 0; border-top:1px solid var(--line) }
+#saved-dialog-status:not(:empty) { position:sticky; bottom:0; margin:8px 0 0; padding:9px 12px;
+  background:#183932; color:#fff; border-radius:4px; font-size:14px }
 .la-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr)); gap:20px }
 .la-start,.la-next { margin:0 0 24px; padding:17px 0 20px; border-block:1px solid var(--line) }
 .la-start { border-top:0; padding-top:0 }
@@ -30,9 +32,14 @@ button.la-play[aria-pressed=true] span { outline:1px solid #436755; outline-offs
 .la-start h2 { margin-bottom:12px }
 .la-choice { min-width:0 }
 .la-choice-row,.la-version-row { display:flex; align-items:center; gap:4px; min-width:0 }
+@media (min-width:681px) {
+  .la-next .la-choice-row:not(.av-grid *) { min-height:58px }
+}
 .la-why { display:block; font:500 12px/1.5 var(--sans); color:#296459; margin-bottom:7px }
+.la-choice-row { gap:0 }
+.la-choice-row button:is(.la-play,.la-save) { min-width:44px; min-height:44px }
 .la-route { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-left:59px; margin-top:-3px }
-.la-route .la-why { margin:0; overflow-wrap:anywhere; min-width:0 }
+.la-route .la-why { display:flex; flex-wrap:wrap; column-gap:14px; row-gap:2px; padding:5px 0; margin:0; overflow-wrap:anywhere; min-width:0 }
 .la-next a.la-pair { display:inline-flex; align-items:center; justify-content:flex-end; gap:5px;
   min-height:44px; flex:none; color:var(--teal); text-decoration:none; font:600 13px/1.2 var(--sans); white-space:nowrap }
 .la-next a.la-pair:is(:hover,:focus-visible) { text-decoration:underline; text-underline-offset:4px }
@@ -67,7 +74,7 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
   padding:13px 0 5px; align-items:start }
 .la-album-row .mf-track-number { font-size:12px; padding:0; line-height:24px }
 .la-song { min-width:0 }
-.la-song .mf-track-title { font-size:16px !important; color:var(--mf-ink); min-height:24px; gap:6px }
+.la-song .mf-track-title { display:block; text-align:left; font-size:16px !important; color:var(--mf-ink); min-height:24px }
 .la-written { color:#556459; font-size:13px; margin-top:3px; line-height:1.45 }
 .la-written .mf-link { color:var(--teal); text-align:left }
 .la-time { padding-top:6px; text-align:right }
@@ -78,10 +85,15 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .la-reveal[open] { padding-bottom:12px }
 .la-reveal .la-next { margin:8px 0 0; border-bottom:0 }
 .la-versions { margin:14px 0 18px }
-.la-version-row { padding:9px 0; border-block-end:1px solid var(--line) }
-.la-version-row .mf-version-cover { width:50px; height:50px; margin-right:8px; flex:none }
+.la-version-row { gap:8px; padding:9px 0; border-block-end:1px solid var(--line) }
+.la-version-row button.la-title { display:grid; align-content:center; gap:3px }
+.la-version-row .la-title :is(small,em) { margin:0 }
+.la-version-row .mf-version-cover { display:grid; place-items:center; width:50px; height:50px; flex:none }
 .la-version-row .mf-timeline-sleeve { width:100%; height:100% }
 .la-version-row .mf-version-listen { width:auto; min-width:84px; margin:0; padding:10px; border-radius:5px }
+.la-version-row button.la-save { min-width:44px; min-height:44px }
+.la-version-row button:is(.la-title,.mf-version-cover,.mf-version-listen,.la-save):focus-visible {
+  outline:2px solid var(--teal); outline-offset:2px }
 .la-lineup { border-left:3px solid #b4b99e; padding:6px 0 6px 16px; margin:18px 0 22px }
 .la-lineup b { display:block; margin-bottom:6px; font-weight:600 }
 .la-lineup small { color:#516459; margin-right:12px; font-size:13px; line-height:1.5 }
@@ -100,6 +112,9 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .finder-editions a { display:block; padding:12px 0 12px 14px; min-height:44px; border-left:1px solid var(--line) }
 .finder-editions a:hover { text-decoration:underline }
 #saved-dialog .icon-button, #close-search { width:42px; height:42px }
+.mf-not-found h1 { margin:0; font:500 21px/1.2 var(--serif) }
+.mf-not-found p { font-size:14px }
+.mf-not-found a { display:inline-flex; align-items:center; gap:5px; min-height:44px; color:var(--teal) }
 @media (max-width: 900px) {
   .la-grid { gap:12px }
   #open-saved span { display:none }
@@ -132,18 +147,25 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
   .la-reveal[open] summary { margin-left:25px }
   .la-title strong { font-size:14px }
   .la-song .mf-track-title { font-size:15px !important }
-  .la-version-row .mf-version-listen { min-width:0; font-size:12px; padding:9px }
+  .la-version-row .mf-version-listen { min-width:44px; max-width:104px; font-size:12px; padding:7px }
+  .la-version-row .mf-version-listen[aria-pressed="true"]::after { display:block; font-size:11px }
   .la-section h3 { font-size:21px }
   .la-lineup { padding-left:11px }
   #saved-dialog { padding:12px 16px }
   .la-section { align-items:center; margin-bottom:10px }
   .la-section h2 { font-size:23px }
 }
+@media (max-width:600px) {
+  .mf-track-heading { justify-content:flex-start; column-gap:8px }
+  .mf-track-heading:has(.mf-version-listen, .music-listen-group, .music-listen) .mf-track-title { flex-basis:100% }
+}
 @media (max-width: 370px) {
   .masthead .wordmark { font-size:18px }
   .masthead { gap:5px; padding-inline:10px }
   .at-nav { font-size:12px; gap:10px }
-  .la-version-row .mf-version-cover { width:37px; height:37px; margin-right:4px }
+  .la-version-row { gap:6px }
+  .la-version-row .mf-version-cover { width:44px; height:44px }
+  .la-version-row .mf-timeline-sleeve { width:37px; height:37px }
   .la-version-row .mf-version-listen { font-size:11px; padding:7px 5px }
   .sleeve.la-art { width:42px; height:42px; margin-right:5px }
 }
@@ -151,8 +173,32 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .la-players { margin-left:auto; max-width:36%; line-height:1.9; text-wrap:balance }
 .la-players > small,.la-on-track small { display:block; font:11px var(--mono); letter-spacing:.03em; margin-bottom:6px; color:#516459 }
 .la-players button.mf-link, .la-billed button.mf-link { font-size:16px !important }
-.la-players div { color:#738378 }
-.la-on-track { display:none }
+.la-players div { color:#54655b }
+.la-players summary { cursor:pointer; color:var(--teal); padding:6px 0 }
+.la-on-track { min-width:0; font-size:13px; color:#54625a; line-height:1.5; overflow-wrap:anywhere }
+.la-credit-line { display:flex; align-items:center; flex-wrap:wrap; column-gap:13px; clip-path:inset(-4px) }
+.la-credit-line > span { font-size:12px; font-weight:650 }
+.la-credit-line .mf-link { position:relative; min-width:0; max-width:100%; text-align:left;
+  color:#115d53; min-height:27px; overflow-wrap:anywhere }
+/* The separator follows its next name and falls outside the clip at a line start. */
+.la-credit-line .mf-link + .mf-link::before { content:""; position:absolute; left:-8px;
+  top:50%; transform:translateY(-50%); width:3px; height:3px; border-radius:50%; background:currentColor }
+.la-credit-line .atlas-voice-dot, .mf-person .atlas-voice-dot { display:inline-block; margin-right:5px; vertical-align:middle }
+.la-credit-line .mf-link:focus-visible, .mf-extra-interpretations > summary:focus-visible { outline:2px solid #115d53; outline-offset:2px }
+.mf-extra-interpretations { grid-column:1/-1; min-width:0; border-top:1px solid var(--line) }
+.mf-extra-interpretations > summary { cursor:pointer; padding:12px 0; min-height:44px; color:#0f6458; font:600 14px/1.45 var(--sans) }
+@media (max-width:1079.98px) {
+  .la-album-row .la-on-track { display:block; grid-column:2/-1; grid-row:2; margin:3px 0 0 }
+  .la-album-row .mf-track-number { grid-area:1/1 }
+  .la-album-row .la-song { grid-area:1/2 }
+  .la-album-row .la-time { grid-row:1; grid-column:-3 }
+  .la-album-row .la-actions { grid-row:1; grid-column:-2 }
+  .la-album-row .la-actions button { min-height:44px; min-width:44px }
+  .la-album-row .la-credit-line .mf-link { font-size:13px }
+  .la-album-row .la-reveal { grid-row:3 }
+  .la-credit-line .mf-link { min-height:31px }
+  .la-album-row .la-reveal > summary { min-height:44px; padding:10px 0 }
+}
 .la-record .la-cover .mf-sleeve-fallback b { overflow-wrap:anywhere }
 .la-record .la-cover .mf-sleeve-fallback small { color:inherit; font-size:7px }
 .la-filter-toggle { margin-bottom:8px }
@@ -165,14 +211,19 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .la-credits summary { font-weight:500 }
 #content .la-credits + .mf-section-heading { margin-top:12px }
 @media (min-width:850px) {
-  .la-album-row.mf-track-row { grid-template-columns:24px minmax(0,1.1fr) minmax(0,1fr) 46px auto }
-  .la-on-track { display:block; font-size:13px; padding-top:3px; text-wrap:balance }
-  .la-personnel .mf-link { text-align:left }
   .la-record .music-listen small { display:none }
   .la-record .la-cover { width:clamp(128px,13vw,170px) }
 }
+@media (min-width:1080px) {
+  .la-album-row.mf-track-row { grid-template-columns:24px minmax(0,1.1fr) minmax(0,1fr) 46px auto }
+  .la-on-track { display:block; font-size:13px; padding-top:3px; text-wrap:balance }
+}
 @media (max-width:849px) {
-  .la-players { display:none }
+  .la-record:has(.la-players) { display:grid; grid-template-columns:min(32%,140px) minmax(0,1fr); row-gap:14px }
+  .la-record:has(.la-players) .la-cover { width:100% }
+  .la-record .la-players { grid-column:1/-1; max-width:none; margin:0; padding-block:10px 4px; border-top:1px solid var(--line); text-wrap:normal }
+  .la-record .la-players > small { margin:0 }
+  .la-record .la-players button.mf-link { font-size:14px !important; min-height:32px }
   .la-album-nav { column-gap:18px }
   .la-album-nav summary { font-size:13px }
 }
@@ -193,3 +244,8 @@ button.la-more { color:var(--teal); white-space:nowrap; min-height:38px; font-si
 .mf-pair .la-pair-shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(142px,42%),1fr));gap:14px;margin:12px 0 26px}
 .mf-filter-row [data-mf-filter="pairId"] {max-width:min(58vw,240px)}
 
+
+.la-route .la-why > span, .la-route .la-why details { min-width:0 }
+.la-route .la-why details [data-la-credit] { display:block }
+.la-route .la-why summary { cursor:pointer; min-height:44px; padding-block:12px }
+.la-route .la-why [data-la-credit].av-lit { text-decoration:underline; text-underline-offset:3px }

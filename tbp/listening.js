@@ -43,6 +43,18 @@
     }
     return (member && atlas.voiceDot?.(member) || "") + esc(explanation || label);
   }
+  function suggestionCredits(choice, from, omitName) {
+    const {member, destinationCredit:lead} = choice;
+    const others = engine.sharedPerformers(from.id, choice.track.id)
+      .filter(c => c.person.id !== lead?.person.id);
+    const linked = (id, text) => `<span${id ? ` data-la-credit="${esc(id)}"` : ""}>${text}</span>`;
+    const reason = linked(lead?.person.id || member, connectionLabel(choice, omitName && !others.length));
+    const extra = others.map(c => linked(c.person.id, connectionLabel({destinationCredit:c})));
+    // Make the usual trio visible in full. Keep large ensembles readable.
+    const long = extra.length > 3;
+    return `<div class="la-why">${reason}${extra.slice(0,3).join("")}${long
+      ? `<details><summary>${extra.length-3} more shared performer${extra.length === 4 ? "" : "s"}</summary>${extra.slice(3).join("")}</details>` : ""}</div>`;
+  }
   function pairLink(from, t) {
     if (!from || !root.AtlasSharing) return "";
     const hash = root.AtlasSharing.fragment({pair:[from.id,t.id], id:from.id});
@@ -52,15 +64,19 @@
   }
   function tile(choice, i, savedView = false, from, omitName = false) {
     const {track:t, label:why, reason, member} = choice;
+    const song = !savedView && index.songForRecording(t.id);
+    const open = savedView ? `data-entity="${esc(t.id)}"`
+      : `data-mf-open="${esc(song || t.id)}"${song ? ` data-mf-version="${esc(t.id)}"` : ""}`;
     const data = reason ? `data-suggestion="${reason}" data-position="${i + 1}" data-destination="${destination(t)}" data-member="${esc(member)}"` : "";
-    const role = why ? `<span class="la-why">${connectionLabel(choice, omitName)}</span>` : "";
+    const role = from ? suggestionCredits(choice, from, omitName) : why ? `<span class="la-why">${connectionLabel(choice, omitName)}</span>` : "";
+    const sentence = from && root.AtlasLiner?.sentence?.(index,t);
     return `<div class="la-choice" ${data}>
       ${from ? "" : role}
       <div class="la-choice-row">
-        <button type="button" class="la-title" ${savedView ? "data-entity" : "data-mf-open"}="${esc(t.id)}">
-          ${artwork(t.id,"la-art")}<span><strong>${esc(t.name)} ↗</strong><small>${esc(label(t))}</small></span>
+        <button type="button" class="la-title" ${open}>
+          ${artwork(t.id,"la-art")}<span><strong>${esc(t.name)}&nbsp;<span aria-hidden="true">↗</span></strong><small>${esc(label(t))}</small></span>
         </button>${listen(t)}${saveButton(t)}
-      </div>${from ? `<div class="la-route">${role}${pairLink(from,t)}</div>` : ""}</div>`;
+      </div>${from ? `<div class="la-route">${sentence ? `<p class="ln-sentence">${esc(sentence)}</p>` : ""}${role}${pairLink(from,t)}</div>` : ""}</div>`;
   }
   function status() {
     const count = saved.size;
@@ -80,7 +96,10 @@
       ? (temporary ? "Saved for this page only. Browser storage is unavailable." : "Saved in this browser. Tap a filled bookmark to remove a recording.")
       : "Tap a bookmark beside a recording to keep it here.";
     el("#saved-list").innerHTML = [...saved].reverse().map(id => tile({track:index.track(id)}, 0, true)).join("");
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      el("#saved-dialog-status").textContent = "";
+      dialog.showModal();
+    }
   }
   function toggleSave(button) {
     const id = button.dataset.save;
@@ -95,16 +114,19 @@
     try { localStorage.setItem(savedKey, JSON.stringify([...saved])); }
     catch { temporary = true; }
     status();
-    const note = el("#saved-status");
-    note.textContent = remove ? "Removed from Listen later" : temporary ? "Saved for this page only" : "Saved to Listen later";
-    clearTimeout(toggleSave.timer);
-    toggleSave.timer = setTimeout(() => { note.textContent = ""; }, 1800);
-    if (el("#saved-dialog").open) {
+    const inDialog = el("#saved-dialog").open;
+    if (inDialog) {
       const i = all("#saved-list [data-save]").indexOf(button);
       showSaved();
       const buttons = all("#saved-list [data-save]");
       (buttons[i] || buttons.at(-1) || el("#saved-dialog .icon-button")).focus();
     }
+    el("#saved-status").textContent = "";
+    el("#saved-dialog-status").textContent = "";
+    const note = el(inDialog ? "#saved-dialog-status" : "#saved-status");
+    note.textContent = remove ? "Removed from Listen later" : temporary ? "Saved for this page only" : "Saved to Listen later";
+    clearTimeout(toggleSave.timer);
+    toggleSave.timer = setTimeout(() => { note.textContent = ""; }, 1800);
   }
   function starters(model, state) {
     if (!isMember(state.id) || state.pairId || state.lens !== "albums" ||
@@ -118,28 +140,42 @@
     starts.set(state.id, result);
     return result;
   }
+  function coverStep(t) {
+    const next = root.AtlasLiner?.nextCover?.(index,t,audio.resolve);
+    if (!next) return "";
+    const {track,title,artist,year,album} = next;
+    const song = index.songForRecording(track.id);
+    if (!song) return "";
+    return `<div class="la-choice la-next-cover"><div class="la-choice-row">
+      <button type="button" class="la-title" data-mf-open="${esc(song)}" data-mf-version="${esc(track.id)}">
+        ${artwork(track.id,"la-art")}<span><strong>${esc(title)}&nbsp;<span aria-hidden="true">↗</span></strong>
+        <small>${esc([artist,year].filter(Boolean).join(" · "))}</small></span>
+      </button>${listen(track)}${saveButton(track)}</div>
+      <div class="la-route"><span class="la-why">The Bad Plus covered this one too, on ${esc(album)}</span></div></div>`;
+  }
   // Keep a fixed candidate pool as the visitor pages through the same set.
   function panel(t, member = "", context = "recording") {
     if (!t) return "";
     const key = t.id + "/" + member + "/" + context;
     if (!pages.has(key)) {
-      if (pages.size >= 40) pages.delete(pages.keys().next().value);
-      pages.set(key, {recent:recent.slice(-6), member, offset:0, comparing:context !== "recording"});
+      if (pages.size >= 200) pages.delete(pages.keys().next().value);
+      pages.set(key, {recent:root.AtlasJourney?.fresh?.(recent) || recent.slice(-6), member, offset:0, comparing:context !== "recording"});
     }
     const options = pages.get(key);
     const suggest = engine.journey;
     const choices = suggest(t.id, options);
-    if (!choices.length) return context === "version" || context === "bridge" ? "" :
+    const next = context === "bridge" || context === "album" ? "" : coverStep(t);
+    if (!choices.length && !next) return context === "version" || context === "bridge" ? "" :
       root.AtlasSharing?.button(t.id) || "";
     const more = suggest(t.id, {...options,offset:options.offset + 1}).length > 0;
-    const compact = context === "version" && choices[0].member && choices.every(c => c.member === choices[0].member)
+    const compact = context === "version" && choices[0]?.member && choices.every(c => c.member === choices[0].member)
       && root.AtlasVersions?.compactCredit(index, engine, t)?.person.id === choices[0].member;
     const headline = compact ? "More with " + choices[0].destinationCredit.person.name
       : context === "bridge" ? "Via The Bad Plus on " + (t.representativeAlbum?.name || t.name)
       : "Follow the music";
     return `<section class="la-next" data-recs="${esc(t.id)}" data-member="${esc(member)}" data-context="${context}">
       <div class="la-section"><h2>${esc(headline)}</h2>${more || options.offset ? `<button type="button" class="la-more" data-next-page="${more ? options.offset + 1 : 0}">${more ? "Other picks ↻" : "First picks ↺"}</button>` : ""}</div>
-      <div class="la-grid">${choices.map((c,i)=>tile(c,i,false,t,compact)).join("")}</div>
+      <div class="la-grid">${choices.map((c,i)=>tile(c,i,false,t,compact)).join("")}${next}</div>
       <div class="as-footer">
       ${context !== "bridge" ? root.AtlasSharing?.button(t.id, choices.map(c => c.track.id)) || "" : ""}
       </div></section>`;
@@ -149,21 +185,22 @@
     recent.push(id);
     if (recent.length > 6) recent.shift();
   }
-  function page(id, view) {
+  function page(id, view, version) {
     const key = id || view;
-    if (previousPage !== key) {
-      const type = index.entity(id)?.type;
+    const type = index.entity(id)?.type;
+    const recording = type === "recording" ? id : type === "composition" ? version : "";
+    if (previousPage?.key !== key || (recording && previousPage.recording !== recording)) {
       const kind = id === atlas.band ? "band" : ["person","ensemble"].includes(type) ? "artist" :
         ["release_group","release"].includes(type) ? "album" :
         ["recording","composition"].includes(type) ? type : view === "opportunities" ? "home" :
         ["catalog","pathways","discover"].includes(view) ? view : "other";
       analytics.track("page_view", {view:kind});
-      if (pending?.to !== id) pending = null;
-      if (type === "recording") {
-        remember(id);
-        root.AtlasJourney?.browsed(id);
+      if (!recording || pending?.to !== recording) pending = null;
+      if (recording) {
+        remember(recording);
+        root.AtlasJourney?.browsed(recording, type === "composition" ? id : undefined);
       }
-      previousPage = key;
+      previousPage = {key, recording};
     }
     refresh();
   }
@@ -191,7 +228,7 @@
     if (!t || !button) return;
     const picker = el(".av-picker");
     if (picker?.dataset?.avCurrent && picker.dataset.avCurrent !== id && button.matches("[data-version-listen]"))
-      chooseVersion(picker, id, false);
+      chooseVersion(picker, id);
     if (button.closest("#music-player") && !button.dataset?.journeyOrigin) return;
     const from = button.matches("[data-version-listen]") ?
       button.closest("[data-composition-id]")?.dataset.compositionId : undefined;
@@ -217,15 +254,15 @@
     refresh();
   }
   function lineup(t) {
-    const people = t.performers.filter(p => p.type === "person");
+    const {confirmed:people, likely, album:onAlbum} = index.performanceTiers?.(t) ||
+      {confirmed:t.performers.filter(p => p.type === "person"), likely:[], album:index.albumPersonnel(t)};
     const items = (title, group) => group.length ? `<div><small>${title}</small>${group.map(p => {
       return `<button type="button" data-mf-open="${esc(p.id)}">${atlas.voiceDot?.(p.id) || ""}${esc(p.name)}</button>`;
     }).join("")}</div>` : "";
-    const onAlbum = index.albumPersonnel(t);
-    return `<div class="la-lineup"><b>${esc(label(t))}</b>${items(onAlbum.length ? "Confirmed on this track" : "Played by", people)}${items("Written by", t.writers)}${items(people.length ? "Also credited on the album" : "Album personnel", onAlbum)}${onAlbum.length ? "<small>The album credits don’t specify tracks for these musicians.</small>" : !people.length ? "<small>Individual performers haven’t been documented.</small>" : ""}</div>`;
+    return `<div class="la-lineup"><b>${esc(label(t))}</b>${items("On this recording", people)}${items("Written by", t.writers)}${items("Album personnel", [...likely,...onAlbum])}</div>`;
   }
-  function fromVersion(t, versions) {
-    const direct = panel(t, "", "version");
+  function fromVersion(t, versions, member) {
+    const direct = panel(t, member, "version");
     if (direct) return direct;
     // An outside original can have no shared players. A second, clearly
     // labeled step through the band's interpretation keeps the credits honest.
@@ -233,24 +270,27 @@
       v.workMatch?.matchStatus === "documented" && v.workMatch.originalArtist !== true);
     const share = root.AtlasSharing?.button(t.id) || "";
     if (!via || !versions.some(v => v.id === t.id && v.workMatch?.matchStatus === "documented")) return share;
-    return share + panel(via, "", "bridge");
+    return share + panel(via, member, "bridge");
   }
-  function comparison(versions, workId, state = {}) {
+  function comparison(versions, workId, state = {}, creditNotes, member) {
     if (workId && root.AtlasVersions && versions.length)
-      return root.AtlasVersions.render({index, engine, workId, versions, fromVersion, href:focusLink,
-        selectedId:state.version || audio.currentId?.(), previousId:state.priorVersion});
+      return root.AtlasVersions.render({index, engine, workId, versions, fromVersion, panel, creditNotes, member, href:focusLink,
+        selectedId:state.version || audio.currentId?.(), chosenId:state.version || "", previousId:state.priorVersion});
     const t = versions.find(x => x.id === audio.currentId?.()) || versions.find(x => x.workMatch?.originalArtist) || versions[0];
     if (!t) return "";
-    return `<div id="la-composition">${lineup(t)}${fromVersion(t, versions)}</div>`;
+    return `<div id="la-composition">${lineup(t)}${fromVersion(t, versions, member)}</div>`;
   }
-  function chooseVersion(button, version, browse = true) {
+  function chooseVersion(button, version) {
     const picker = button.closest(".av-picker");
     if (!picker || !root.AtlasVersions) return;
     const priorVersion = picker.dataset.avCurrent;
-    const id = root.AtlasVersions.select(button, version);
-    if (!id || id === priorVersion) return;
-    picker.dispatchEvent(new CustomEvent("atlas-version", {bubbles:true, detail:{version:id, priorVersion}}));
-    if (browse) root.AtlasJourney?.browsed(id, picker.dataset.avWork);
+    const chosen = picker.dataset.avChosen;
+    const id = root.AtlasVersions.select(button, version, true);
+    if (!id || id === chosen) return;
+    // Only an explicit browsing action shrinks the dock. Queue steps call with an id.
+    if (!version && id !== priorVersion && button.dataset.avSelect) audio.minimize?.(true);
+    picker.dispatchEvent(new CustomEvent("atlas-version", {bubbles:true,
+      detail:{version:id, priorVersion:id === priorVersion ? "" : priorVersion}}));
     refresh();
     audio.syncComposition();
   }
@@ -314,7 +354,7 @@
         const musician = atlas.members.find(m => m.id === choice.dataset.member)?.key;
         analytics.track("suggestion_followed", {reason, position:Number(position), destination, musician});
         pending = b.hasAttribute("data-view-pair") ? null :
-          {from:set.dataset.recs, to:b.dataset.musicListen || b.dataset.mfOpen || b.dataset.ajNext || b.dataset.ajPlayNext, reason};
+          {from:set.dataset.recs, to:b.dataset.musicListen || b.dataset.mfVersion || b.dataset.mfOpen || b.dataset.ajNext || b.dataset.ajPlayNext, reason};
       } else if (b.matches("a[href], [data-mf-open], [data-mf-versions], [data-entity]")) pending = null;
       if (b.matches("a[href]")) {
         const host = b.hostname;
@@ -324,5 +364,6 @@
     }, true);
     status();
   }
-  root.AtlasListening = {init, saveButton, listen, starters, panel, selected, page, refresh, comparison, label, destination, artwork, connectionLabel, pairLink};
+  function suggestionRow(track, label) { return tile({track, label}); }
+  root.AtlasListening = {init, saveButton, listen, starters, suggestionRow, panel, selected, page, refresh, comparison, label, destination, artwork, connectionLabel, pairLink};
 })(window);

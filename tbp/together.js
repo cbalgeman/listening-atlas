@@ -6,6 +6,9 @@
   const scopes = {all:"All projects", band:"The Bad Plus", outside:"Other projects"};
   const number = (n, singular, plural = singular+"s") => n+" "+(n===1 ? singular : plural);
   const keyList = players => players.map(p => p.key).join(",");
+  const memberIds = new Set(atlas.members.map(p=>p.id));
+  const pairPresets = new WeakMap();
+  const joined = names => new Intl.ListFormat("en", {type:"conjunction"}).format(names);
   function selection(hash) {
     const params = new URLSearchParams(hash.split("?")[1] || "");
     const keys = new Set((params.get("with") || "").split(","));
@@ -62,6 +65,113 @@
       }
     }
     return rows.sort((a,b)=>(a.date || "9999").localeCompare(b.date || "9999") || a.id.localeCompare(b.id));
+  }
+  function outsidePreset(index) {
+    if (pairPresets.has(index)) return pairPresets.get(index);
+    let best = {players:[], count:0};
+    for (const [i,first] of atlas.members.entries()) {
+      for (const second of atlas.members.slice(i+1)) {
+        const players = [first,second];
+        const count = find(index,players,"outside").reduce((n,row)=>n+row.tracks.length,0);
+        if (count>best.count) best = {players,count};
+      }
+    }
+    pairPresets.set(index,best);
+    return best;
+  }
+  function neverInLineup(players) {
+    return !atlas.lineups.some(ids=>players.every(player=>ids.some(i=>atlas.members[i].id===player.id)));
+  }
+  function lineupDates(index,players) {
+    const official = index.relations.filter(r=>r.predicate==="member_of" && r.object===atlas.band &&
+      r.detail?.membership_kind==="official" && index.documented(r));
+    const arrivals = new Map();
+    const tenures = [];
+    for (const player of players) {
+      const rows = official.filter(r=>r.subject===player.id).map(r=>r.detail);
+      const begin = rows.find(r=>r.begin)?.begin;
+      const end = rows.find(r=>r.end)?.end;
+      if (end) {
+        tenures.push(begin ? `${player.name} was in the band from ${begin.slice(0,4)} to ${end.slice(0,4)}.`
+          : `${player.name} left the band in ${end.slice(0,4)}.`);
+      } else if (begin && !rows.some(r=>r.founding_member)) {
+        const date = /^\d{4}-\d{2}/.test(begin) ? new Intl.DateTimeFormat("en", {
+          month:"long", year:"numeric", timeZone:"UTC"
+        }).format(new Date(begin.slice(0,7)+"-01T00:00:00Z")) : begin.slice(0,4);
+        if (!arrivals.has(date)) arrivals.set(date,[]);
+        arrivals.get(date).push(player.name);
+      }
+    }
+    return [...tenures,...[...arrivals].map(([date,names])=>`${joined(names)} joined in ${date}.`)].join(" ");
+  }
+  function outsideCollaborators(index,player) {
+    const peers = new Map();
+    const tracks = new Set(index.relations.filter(r=>r.subject===player.id && index.documentedPerformance(r) &&
+      index.entity(r.object)?.type==="recording").map(r=>r.object));
+    for (const id of tracks) {
+      const track = index.track(id);
+      if (isBand(track)) continue;
+      for (const person of track.performers) {
+        if (person.type!=="person" || memberIds.has(person.id)) continue;
+        const credits = person.credits.filter(index.documentedPerformance);
+        if (!credits.length) continue;
+        if (!peers.has(person.id)) peers.set(person.id,{person,recordings:[]});
+        peers.get(person.id).recordings.push({track,credits});
+      }
+    }
+    return peers;
+  }
+  function witness(index,recordings,hasPlayer) {
+    const choices = recordings.map(({track,credits})=>{
+      const release = index.releaseForRecording(track);
+      const position = release && index.album(release.id)?.tracks.find(row=>row.id===track.id)?.position;
+      return {track,credits,year:/^\d{4}/.exec(track.date)?.[0],
+        dateLabel:track.dateBasis==="session" ? "recorded" : "released",
+        playable:Number(hasPlayer(track)), position:position ?? Number.MAX_SAFE_INTEGER};
+    });
+    return choices.sort((a,b)=>(a.year || "9999").localeCompare(b.year || "9999") ||
+      b.playable-a.playable || a.position-b.position || a.track.id.localeCompare(b.track.id))[0];
+  }
+  function instrumentLabel(index,witnesses) {
+    // Keep distinct parts separate. The focus index resolves documented drum credits.
+    const parts = new Set(witnesses.flatMap(({credits})=>index.performanceParts(credits)
+      .map(part=>part==="double bass" ? "bass" : part)));
+    if (parts.size!==1) return "";
+    const [part] = parts;
+    return {bass:"bassist", drums:"drummer", guitar:"guitarist", piano:"pianist", percussion:"percussionist",
+      saxophone:"saxophonist", "tenor saxophone":"tenor saxophonist", "alto saxophone":"alto saxophonist",
+      trumpet:"trumpeter", clarinet:"clarinetist", vocals:"vocalist", conductor:"conductor"}[part] || "";
+  }
+  function linkingMusician(index,players,hasPlayer = track=>Boolean(root.AtlasListening?.listen(track))) {
+    if (players.length!==2) return null;
+    const [left,right] = players.map(player=>outsideCollaborators(index,player));
+    const candidates = [...left].flatMap(([id,a])=>{
+      const b = right.get(id);
+      if (!b) return [];
+      return [{person:a.person, sides:[a.recordings,b.recordings],
+        smaller:Math.min(a.recordings.length,b.recordings.length), total:a.recordings.length+b.recordings.length}];
+    });
+    const winner = candidates.sort((a,b)=>b.smaller-a.smaller || b.total-a.total ||
+      a.person.name.localeCompare(b.person.name) || a.person.id.localeCompare(b.person.id))[0];
+    if (!winner) return null;
+    const witnesses = winner.sides.map(side=>witness(index,side,hasPlayer));
+    return {person:winner.person, instrument:instrumentLabel(index,witnesses), witnesses};
+  }
+  function emptyResult(index,players,scope) {
+    if (scope==="band" && neverInLineup(players)) {
+      const outside = find(index,players,"outside").reduce((n,row)=>n+row.tracks.length,0);
+      const link = !outside && !find(index,players,"all").length && linkingMusician(index,players);
+      const action = outside ? {scope:"outside", text:`See ${number(outside,"recording")} they made elsewhere`}
+        : link ? {scope:"all", text:"See who links them"} : null;
+      return {title:"Not in The Bad Plus together", text:lineupDates(index,players), action};
+    }
+    if (scope==="all" || !find(index,players,"all").length) {
+      const link = linkingMusician(index,players);
+      return {title:"No shared track in the Atlas", link,
+        text:link ? `Outside the band, both have recorded with ${[link.instrument,link.person.name].filter(Boolean).join(" ")}.`
+          : "No track here credits everyone selected."};
+    }
+    return {title:"No shared recordings documented", text:"Try All projects to include the rest of their work."};
   }
   // Keep the two lanes on one release-year scale. A hollow mark means the
   // musicians have album credits, but no track in common is documented.
@@ -126,7 +236,7 @@
       ${hollow ? '<small class="tg-caption">Hollow marks show album credits only.</small>' : ""}
     </section>`;
   }
-  function releaseRow(index, row, open) {
+  function releaseRow(index, row, open, players) {
     const {album, tracks, date, id} = row;
     const year = date?.slice(0,4) || "—";
     const albumLink = album ? focusLink(row.edition?.id || id) : "";
@@ -145,7 +255,7 @@
     });
     const editions = alternatives.filter(Boolean).length;
     let fallback = "";
-    let label = tracks.length ? number(tracks.length,"shared recording") : "Album credits only · Shared tracks unconfirmed";
+    let label = tracks.length ? number(tracks.length,"shared recording") : "Shared album credits only";
     if (direct<tracks.length) {
       const release = album && [row.edition?.id,id].find(k=>{
         const source = k && root.MusicPlayback.resolve(k);
@@ -164,11 +274,25 @@
       `<i aria-hidden="true" class="tg-mark tg-${key}${tracks.length?"":" tg-hollow"}"></i>`).join("");
     const summary = `<span class="tg-date"><time>${esc(year)}</time>${projects}</span>${coverTile(id,"tg-art")}
       <span class="tg-copy"><strong>${esc(title)}</strong><small>${esc(billing)}</small><span>${label}</span></span>`;
-    if (!tracks.length) return `<a class="tg-release tg-album-only" href="${esc(albumLink)}">${summary}<b aria-hidden="true">↗</b></a>`;
+    if (!tracks.length) return `<a class="tg-release tg-album-only" href="${esc(albumLink)}">${summary}<b aria-hidden="true">↗</b></a>
+      ${root.AtlasLiner?.song(index,album)||""}`;
     return `<details data-tg-release="${esc(id)}" ${open?"open":""}><summary class="tg-release">${summary}<b aria-hidden="true"></b></summary>
+      ${root.AtlasLiner?.together(index,row,players,controls) || ""}
       <div class="tg-songs">${tracks.map((t,i)=>`<div><a href="${esc(focusLink(t.id))}">${esc(t.name)} ↗</a>
         ${controls[i] || alternatives[i]}${root.AtlasListening.saveButton(t)}</div>`).join("")}${fallback}
       ${albumLink ? `<a class="tg-more" href="${esc(albumLink)}">${esc(action)} ↗</a>` : ""}</div></details>`;
+  }
+  function lineup(people,label,scope="all") {
+    return `<button type="button" class="tg-lineup" data-tg-preset="${keyList(people)}" data-tg-preset-scope="${scope}">
+      <small>${esc(label)}</small>${people.map(p=>`<span>${atlas.voiceDot(p.id)} ${esc(p.name)}</span>`).join("")}
+      <b aria-hidden="true">→</b></button>`;
+  }
+  function emptyBody({text,action,link},players) {
+    return `${text ? `<p>${esc(text)}</p>` : ""}
+      ${action ? `<button type="button" class="tg-empty-action" data-tg-open-scope="${action.scope}">${action.text}
+        <span aria-hidden="true">→</span></button>` : ""}
+      ${link ? `<div class="tg-linking">${link.witnesses.map(({track,year,dateLabel},i)=>
+        root.AtlasListening.suggestionRow(track, players[i].name + (year ? ` · ${dateLabel} ${year}` : ""))).join("")}</div>` : ""}`;
   }
   function results(index, {players,scope,year}) {
     if (players.length<2) {
@@ -176,11 +300,11 @@
       const groups = atlas.lineups.map((ids,era)=>({
         people:ids.map(i=>atlas.members[i]), years:atlas.studio.filter(a=>a.era===era).map(a=>a.year)
       })).filter(g=>!selected || g.people.includes(selected));
+      const outside = selected ? null : outsidePreset(index);
       return `<h2>${selected ? "Who played with "+esc(selected.name)+"?" : "Start with a lineup"}</h2>
         ${selected ? "<p>Choose another musician or try a lineup.</p>" : ""}
-        ${groups.map(({people,years})=>`<button class="tg-lineup" data-tg-preset="${keyList(people)}">
-          <small>Studio albums · ${years[0]}–${years[years.length-1]}</small>
-          ${people.map(p=>`<span>${atlas.voiceDot(p.id)} ${esc(p.name)}</span>`).join("")}<b aria-hidden="true">→</b></button>`).join("")}`;
+        ${groups.map(({people,years})=>lineup(people,`Studio albums · ${years[0]}–${years.at(-1)}`)).join("")}
+        ${outside?.count ? lineup(outside.players,"Outside the band","outside") : ""}`;
     }
     const all = find(index,players,scope);
     const points = timeline(all);
@@ -190,14 +314,16 @@
     const section = year ? "Released in "+year : points.length===1 && rows.every(r=>r.date)
       ? points[0].year+" · "+["band","outside"].filter(k=>points[0][k].length).map(k=>scopes[k]).join(" & ") : "By release year";
     const people = players.map(p=>`<a href="#${p.key}">${esc(p.name)}</a>`).join(" · ");
-    return `<h2>${count ? number(count,"shared recording") : year ? "Album credits in "+year : "No shared recordings documented"}</h2>
+    const empty = rows.length ? null : emptyResult(index,players,scope);
+    const title = empty?.title || (count ? number(count,"shared recording") : year ? "Album credits in "+year : "No shared recordings documented");
+    return `<h2>${title}</h2>
       <div class="tg-people">${people}</div>
       <div class="tg-filter" role="group" aria-label="Filter by project">${Object.entries(scopes).map(([value,title])=>
         `<button data-tg-scope="${value}" aria-pressed="${scope===value}">${title}</button>`).join("")}</div>
       ${career(points,year,scope)}
-      ${!rows.length ? `<p>${scope==="all" ? "The Atlas has no track credits showing everyone selected playing together. Try a different combination." : "Try All projects to include the rest of their work."}</p>` : ""}
-      ${rows.length ? `<h3>${esc(section)}</h3>${rows.map(row=>releaseRow(index,row,rows.length===1)).join("")}
-        <button class="tg-edit" data-tg-edit>Back to musicians ↑</button>` : ""}`;
+      ${empty ? emptyBody(empty,players) : `<div class="tg-shared"><h3>${esc(section)}</h3>
+        ${rows.map(row=>releaseRow(index,row,rows.length===1,players)).join("")}
+        <button class="tg-edit" data-tg-edit>Back to musicians ↑</button></div>`}`;
   }
   function render(index) {
     const state = selection(location.hash);
@@ -219,10 +345,19 @@
     const state = selection(location.hash);
     const saved = history.state?.together;
     if (saved?.hash === location.hash) {
-      for (const row of panel.querySelectorAll("details")) row.open = saved.open.includes(row.dataset.tgRelease);
+      for (const row of panel.querySelectorAll("details[data-tg-release]")) row.open = saved.open.includes(row.dataset.tgRelease);
       window.scrollTo(0,saved.scroll);
-      [...panel.querySelectorAll("a")].find(a=>a.hash===saved.target)?.focus({preventScroll:true});
+      const targets=[...panel.querySelectorAll("a")].filter(a=>a.hash===saved.target);
+      const same=targets.find(a=>a.hasAttribute("data-tg-start")===Boolean(saved.start)
+        && a.closest("[data-tg-release]")?.dataset.tgRelease===saved.release);
+      (same || targets[0])?.focus({preventScroll:true});
     } else heading.focus({preventScroll:true});
+    function focusResults() {
+      const title=panel.querySelector("h2");
+      title.tabIndex=-1;
+      title.focus({preventScroll:true});
+      title.scrollIntoView({block:"nearest"});
+    }
     function update(year,focusTarget) {
       state.year=year;
       history.replaceState({...history.state,together:null,atlasOrigin:null},"",address(state.players,state.scope,year));
@@ -238,7 +373,7 @@
       if (year && window.innerWidth<=900 && panel.getBoundingClientRect().top>window.innerHeight*.25)
         panel.scrollIntoView({block:"start"});
       page.querySelector('[role="status"]').textContent =
-        panel.querySelector("h2").textContent + (year && panel.querySelector("details") ? " in "+year : "");
+        panel.querySelector("h2").textContent + (year && panel.querySelector("details[data-tg-release]") ? " in "+year : "");
       root.AtlasListening.refresh();
       root.MusicPlayback.syncComposition();
     }
@@ -259,14 +394,26 @@
     });
     page.addEventListener("click",event=>{
       const link = event.target.closest("a");
-      if (link) {
-        const open = [...panel.querySelectorAll("details[open]")].map(el=>el.dataset.tgRelease);
-        history.replaceState({...history.state,together:{open,hash:location.hash,scroll:scrollY,target:link.hash}},"");
+      if (link?.hash && link.target!=="_blank") {
+        const open = [...panel.querySelectorAll("details[data-tg-release][open]")].map(el=>el.dataset.tgRelease);
+        const start=link.hasAttribute("data-tg-start");
+        const release=link.closest("[data-tg-release]")?.dataset.tgRelease;
+        history.replaceState({...history.state,together:{open,hash:location.hash,scroll:scrollY,target:link.hash,start,release}},"");
         return;
       }
       const button = event.target.closest("button");
       if (!button) return;
       const d = button.dataset;
+      if (d.mfOpen && button.closest(".tg-linking")) {
+        root.AtlasNavigation.open(focusLink(d.mfOpen,{scope:"all", version:d.mfVersion}));
+        return;
+      }
+      if (d.tgOpenScope) {
+        state.scope=d.tgOpenScope;
+        update("");
+        focusResults();
+        return;
+      }
       if (d.tgPoint) return update(d.tgPoint===state.year ? "" : d.tgPoint,'[data-tg-point="'+d.tgPoint+'"]');
       if (d.tgTo) return update(d.tgTo,'[data-tg-step="'+d.tgStep+'"]');
       if ("tgEdit" in d) {
@@ -280,20 +427,16 @@
       else if ("tgClear" in d) state.players = [];
       else if (d.tgScope) state.scope = d.tgScope;
       else return;
-      if (state.players.length < 2 || d.tgPreset) state.scope="all";
+      if (d.tgPreset) state.scope=d.tgPresetScope;
+      if (state.players.length < 2) state.scope="all";
       for (const el of page.querySelectorAll("[data-tg-key]"))
         el.setAttribute("aria-pressed",state.players.some(p=>p.key===el.dataset.tgKey));
       page.querySelector(".tg-clear").disabled = state.players.length===0;
       update("",d.tgScope && '[data-tg-scope="'+d.tgScope+'"]');
       if ("tgClear" in d) page.querySelector("[data-tg-key]").focus({preventScroll:true});
-      if (d.tgPreset) {
-        const title=panel.querySelector("h2");
-        title.tabIndex=-1;
-        title.focus({preventScroll:true});
-        title.scrollIntoView({block:"nearest"});
-      }
+      if (d.tgPreset) focusResults();
     });
   }
-  root.AtlasTogether = {render, wire, find, selection, address, timeline};
+  root.AtlasTogether = {render, wire, find, selection, address, timeline, outsidePreset, linkingMusician, emptyResult};
   if (typeof module!=="undefined" && module.exports) module.exports=root.AtlasTogether;
 })(typeof window!=="undefined" ? window : globalThis);

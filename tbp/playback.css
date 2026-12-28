@@ -44,20 +44,52 @@
   box-shadow: 0 8px 40px #242b2833;
 }
 .music-player-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 10px;
-}
-.music-player-top > div {
-  min-width: 0;
-}
-.music-player-top {
   margin-bottom: 8px;
 }
+.music-player-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.music-player-record:has(.music-player-cover:not([hidden])) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.music-player-cover {
+  display: block;
+  width: 40px;
+  height: 40px;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.music-player-cover[hidden] { display: none; }
+.music-player-jacket.sleeve { width: 100%; height: 100%; }
+.music-player-jacket .sleeve-type { font-size: 8px; }
+.music-player-byline:not([hidden]),
+.music-player-lineup:not([hidden]) {
+  display: block;
+  color: var(--muted, #656b62);
+  font: 12px/1.35 var(--sans, sans-serif);
+  overflow-wrap: anywhere;
+}
+#music-player[data-minimized=false] .music-player-byline:has(+ .music-recording-caption:not([hidden])) {
+  display: none;
+}
+.music-player-lineup:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 8px;
+  margin-top: 2px;
+}
+.music-player-lineup > span { white-space: nowrap; }
+.music-player-lineup .atlas-voice-dot { width: 8px; height: 8px; margin-right: 3px; vertical-align: 1px; }
 .music-player-actions {
   display: flex;
-  flex-shrink: 0;
   gap: 3px;
 }
 .music-player-top strong {
@@ -141,7 +173,7 @@
   margin: 4px 0 0;
 }
 #music-player[data-minimized="true"] .music-player-recovery button:not([data-follow-current]),
-#music-player[data-minimized="true"] .music-bandcamp-access { display: none; }
+#music-player[data-minimized="true"] :is([data-music-destination], .music-bandcamp-access) { display: none; }
 .music-bandcamp-access,
 .music-player-bottom,
 .music-preview-status {
@@ -305,9 +337,9 @@
 .music-player-preference select {
   max-width: 180px;
   min-height: 40px;
-  padding: 5px 8px;
+  padding: 5px 26px 5px 8px;
   color: inherit;
-  background: var(--white, #fdfcf8);
+  background-color: var(--white, #fdfcf8);
   border: 1px solid var(--line, #dcded2);
   border-radius: 4px;
   font: inherit;
@@ -357,12 +389,12 @@
 }
 #music-player[data-minimized="true"] .music-player-options { display: none; }
 @media (max-width: 540px) {
-  #music-player[data-in-composition="true"] .music-player-actions {
+  #music-player .music-player-actions {
     flex-direction: row;
     flex-wrap: wrap;
     justify-content: end;
   }
-  #music-player[data-in-composition="true"] .music-player-actions button {
+  #music-player .music-player-actions button {
     padding-inline: 4px;
     font-size: 11px;
   }
@@ -379,18 +411,66 @@
 
 #music-player audio { display: block; width: 100%; }
 #music-player[data-minimized="true"] audio,
-#music-player[data-minimized="true"] .music-preview-status { display: none; }
+#music-player[data-minimized="true"] :is(.music-preview-status, [data-preview-ending]) { display: none; }
 .music-preview-status:not(:empty) { display: block; margin-top: 4px; }
 
 /* Leave space to browse credits and jackets on a short screen. */
 @media (max-width:540px) {
-  body:not(.aj-open) #music-player[data-minimized=true] { padding:4px 10px }
-  #music-player[data-minimized=true] .music-player-recovery { gap:3px; margin:0 }
-  #music-player[data-minimized=true] .music-player-recovery :is(a,button) { font-size:11px; padding-inline:4px }
-  #music-player[data-minimized=true] .music-provider { display:none }
-  #music-player[data-minimized=true] .music-recording-caption { display:none }
-  #music-player[data-minimized=true] #music-player-title { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+  body:not(.aj-open) #music-player[data-minimized=false]:has(iframe) {
+    max-height:68dvh;
+    overscroll-behavior:contain;
+  }
+  #music-player[data-minimized=false]:has(iframe) .music-player-top button { min-height:44px }
+  #music-player[data-minimized=false]:has(iframe) .music-player-top { margin-bottom:3px }
+  #music-player[data-minimized=false]:has(iframe) #music-player-title {
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  #music-player[data-minimized=false]:has(iframe) .music-recording-caption:not([hidden]) {
+    white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+  }
+  #music-player iframe + .music-player-recovery { margin-top:8px }
 }
+@media (max-width:360px) {
+  #music-player[data-minimized=false]:has(iframe) .music-recording-caption:not([hidden]) {
+    white-space: normal;
+  }
+}
+
+/* The Journey places this same player in the document flow. Only the
+   floating dock needs room below the footer and keyboard scroll targets. */
+html:has(body.has-music-player:not(.aj-open)) {
+  --dock-clearance:calc(var(--music-player-height, 112px) + max(12px, env(safe-area-inset-bottom)) + 12px);
+  scroll-padding-bottom:var(--dock-clearance);
+}
+body.has-music-player:not(.aj-open) {
+  padding-bottom:var(--dock-clearance);
+}
+/* Map the same controls onto a compact dock while the media stays mounted. */
+body:not(.aj-open) #music-player[data-minimized=true]:not([hidden]) {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"record record" "actions follow";
+  align-items:center;
+  gap:3px 6px;
+  width:min(356px, calc(100vw - max(16px, env(safe-area-inset-left)) - max(16px, env(safe-area-inset-right))));
+  padding:7px 10px;
+}
+#music-player[data-minimized=true] :is(.music-version-steps, .music-provider, .music-recording-caption) { display:none }
+body:not(.aj-open) #music-player[data-minimized=true] .music-player-top { display:contents }
+#music-player[data-minimized=true] .music-player-record { grid-area:record }
+#music-player[data-minimized=true] .music-player-cover { width:44px; height:44px }
+#music-player[data-minimized=true] .music-player-actions { grid-area:actions; justify-content:start; gap:4px }
+#music-player[data-minimized=true] .music-player-actions button { padding-inline:6px; font-size:12px }
+#music-player[data-minimized=true] [data-music-minimize] { color:var(--teal); font-weight:600 }
+#music-player[data-minimized=true] #music-player-title {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  font-size:16px;
+}
+body:not(.aj-open) #music-player[data-minimized=true] .music-player-recovery {
+  grid-area:follow;
+  margin:0;
+}
+#music-player[data-minimized=true] .music-player-recovery:not(:has([data-follow-current])) { display:none }
 
 /* Keep the next jacket below the current player. Version arrows already
    provide a next action for a comparison. */
@@ -467,7 +547,7 @@
 .am-line small { white-space:normal; line-height:1.35 }
 .am-line strong { margin:3px 0 }
 #music-player[data-minimized=true] :is(.am-offer,.am-info,.am-line,.am-links,.am-alternate,.am-player progress) { display:none }
-#music-player[data-minimized=true]:has(.am-player) .music-player-recovery { display:none }
+#music-player[data-minimized=true] .am-player { grid-column:1 / -1 }
 @media(max-width:540px){
   #music-player .am-transport [data-am] { padding-inline:6px }
   #music-player [data-am="toggle"] { min-width:62px }
@@ -482,7 +562,7 @@
 /* When choosing an Apple queue, keep the original player mounted and
    audible until a choice, but avoid two sets of next-track controls. */
 #music-player:has(.am-modes) :is(.music-player-recovery,.music-up-next,.music-play-hint) { display:none }
-#music-player:has(.am-player) .music-player-recovery [data-follow-current] { background:none; border-color:var(--line); color:var(--teal) }
+#music-player[data-minimized=false]:has(.am-player) .music-player-recovery [data-follow-current] { background:none; border-color:var(--line); color:var(--teal) }
 @media(max-width:540px) {
   #music-player:has(.am-player) .music-player-top { margin:0 }
   #music-player:has(.am-player) .music-player-actions { flex-direction:row; gap:0 }

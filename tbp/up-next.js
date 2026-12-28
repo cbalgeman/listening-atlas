@@ -9,7 +9,8 @@
     if (within("[data-version-listen]")) {
       // A single-performance song page still offers a path through a credit.
       const picker = within(".av-picker");
-      const solo = picker && picker.querySelectorAll("[data-av-select]").length < 2;
+      const tabs = picker && Array.from(picker.querySelectorAll("[data-av-select]"));
+      const solo = tabs && new Set(tabs.map(b => b?.dataset?.avPrimary || b?.dataset?.avSelect || b)).size < 2;
       return {kind:solo ? "connection" : "versions"};
     }
     const shared = within(".tg-results");
@@ -37,7 +38,22 @@
       played = new Set();
     }
     reset();
-    const keys = id => player.choices(id).filter(exact).map(s=>s.provider+"/"+s.providerId);
+    const keys = id => [
+      "listing/" + (index.versionKey?.(id) || id),
+      ...player.choices(id).filter(exact).map(s=>s.provider+"/"+s.providerId)
+    ];
+    const contextFor = id => index.recordingContext?.(index.track(id));
+    // Use only the active timeline. Preserve its order, never wrap, and
+    // allow an explicitly filtered set of outside performances to stand alone.
+    function remainingVersions(id, versions) {
+      if (!versions || versions.index < 0 || versions.ids[versions.index] !== id) return [];
+      const featured = new Set(versions.ids.filter(key => {
+        const c = contextFor(key);
+        return c && !c.bootleg && (c.band || c.members.length || c.original || c.reference);
+      }));
+      const rest = versions.ids.slice(versions.index + 1);
+      return featured.size ? rest.filter(key => featured.has(key)) : rest;
+    }
     function select(id, origin) {
       if (!id || origin) reset();
       if (!id) return;
@@ -53,16 +69,11 @@
     }
     function next(id, versions) {
       if (!id || !program || !heard.has(id)) return;
-      const available = t => t && !heard.has(t) && exact(player.resolve(t)) && !keys(t).some(k=>played.has(k));
+      const available = t => t && !heard.has(t) && !contextFor(t)?.bootleg &&
+        exact(player.resolve(t)) && !keys(t).some(k=>played.has(k));
       const kind = program.kind;
       let ids = program.ids;
-      if (kind === "versions") {
-        if (versions) {
-          // An active filter may remove the current selection. Never broaden it.
-          if (versions.index < 0) return;
-          ids = versions.ids.slice(versions.index+1);
-        } else return;
-      }
+      if (kind === "versions") ids = remainingVersions(id, versions);
       if (ids) {
         const target = ids.find(available);
         if (!target) return;
@@ -87,7 +98,7 @@
       const result = [], seen = new Set(heard), destinations = new Set(played);
       const kind = mode === "follow" ? "connection" : program.kind;
       function append(target, reason) {
-        if (!target || (result.length && seen.has(target))) return false;
+        if (!target || (result.length && (seen.has(target) || contextFor(target)?.bootleg))) return false;
         const providerId = resolve(target);
         if (typeof providerId !== "string" || !/^[1-9]\d*$/.test(providerId)) return false;
         const audio = [...keys(target), "apple/"+providerId];
@@ -103,8 +114,7 @@
       if (mode === "continue") {
         let ids = program.ids;
         if (kind === "versions") {
-          if (!versions || versions.index < 0 || versions.ids[versions.index] !== id) return result;
-          ids = versions.ids.slice(versions.index+1);
+          ids = remainingVersions(id, versions);
         } else if (ids && id !== program.anchor && ids.includes(id)) {
           ids = ids.slice(ids.indexOf(id)+1);
         }
